@@ -1,4 +1,5 @@
 import type { State } from "./types";
+import { epicSettings } from "./epic-defaults";
 export const portalKeys = [
   "customerProfiles",
   "customerAuth",
@@ -15,6 +16,11 @@ export const portalKeys = [
 ] as const;
 export function upgradePortalState(s: State): State {
   for (const key of portalKeys) s[key] ??= [];
+  // Hosted stores created before newer purchase notices existed lack those
+  // keys, which made every admin settings save fail validation.
+  const settings = s.settings as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(epicSettings))
+    settings[key] ??= value;
   s.settings.customerEmailRequired ??= false;
   s.settings.customerGoogleEnabled ??= false;
   s.settings.chatAllowClosedReplies ??= false;
