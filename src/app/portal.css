@@ -52,6 +52,31 @@
 .portal-tools button {
   min-height: 44px;
 }
+.portal-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #8b8f9c;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.portal-auth-divider::before,
+.portal-auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid #30333f;
+}
+.portal-auth .portal-google {
+  width: 100%;
+}
+.portal-auth .error-notice {
+  display: grid;
+  gap: 12px;
+}
+.portal-auth .error-notice p {
+  margin: 0;
+}
 .portal-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

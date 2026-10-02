@@ -1,9 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "./ui/button";
 import type { CustomerProfile } from "@/lib/portal-types";
+export class PortalError extends Error {
+  readonly code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 export async function portalPost(url: string, body: unknown) {
   const response = await fetch(url, {
     method: "POST",
@@ -11,9 +18,12 @@ export async function portalPost(url: string, body: unknown) {
     body: JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Please try again");
+  if (!response.ok)
+    throw new PortalError(data.error || "Please try again", data.code);
   return data;
 }
+type AuthMode = "login" | "signup" | "recover" | "verify";
+const RESEND_COOLDOWN_SECONDS = 60;
 export function AccountAuth({
   next,
   google,
@@ -25,16 +35,49 @@ export function AccountAuth({
 }) {
   const router = useRouter();
   const isOrderRedirect = next.includes("/orders/") || next.includes("/payment");
-  const [mode, setMode] = useState<"login" | "signup" | "recover">(
-    isOrderRedirect ? "signup" : "login",
-  ),
+  const [mode, setMode] = useState<AuthMode>(
+      isOrderRedirect ? "signup" : "login",
+    ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    // Email or username awaiting verification; used by "Resend".
+    [pending, setPending] = useState(""),
+    [unverified, setUnverified] = useState(false),
+    [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+  function switchMode(value: AuthMode) {
+    setMode(value);
+    setError("");
+    setMessage("");
+    setUnverified(false);
+  }
+  async function resend() {
+    if (!pending || cooldown > 0) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await portalPost("/api/customer/auth", {
+        action: "resend",
+        identifier: pending,
+      });
+      setMessage(result.message);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Please try again");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(action: string, fields: Record<string, string> = {}) {
     setBusy(true);
     setError("");
     setMessage("");
+    setUnverified(false);
     try {
       const result = await portalPost("/api/customer/auth", {
         action,
@@ -42,21 +85,85 @@ export function AccountAuth({
         ...fields,
       });
       if (result.url) window.location.assign(result.url);
-      else if (result.needsConfirmation)
-        setMessage(
-          "Check your email to confirm your account, then sign in here. Your order is saved on this browser.",
-        );
-      else if (result.message) setMessage(result.message);
+      else if (result.needsConfirmation) {
+        setPending(fields.email || fields.username || "");
+        setMode("verify");
+      } else if (result.message) setMessage(result.message);
       else {
         router.push(result.next);
         router.refresh();
       }
     } catch (e) {
+      if (e instanceof PortalError && e.code === "email_not_verified") {
+        setPending(fields.identifier || "");
+        setUnverified(true);
+      }
       setError(e instanceof Error ? e.message : "Sign-in failed");
     } finally {
       setBusy(false);
     }
   }
+  const resendLabel =
+    cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend verification email";
+  if (mode === "verify")
+    return (
+      <section className="portal-auth panel" aria-live="polite">
+        <span className="eyebrow">VERIFY YOUR EMAIL</span>
+        <h1>Check your inbox.</h1>
+        <p>
+          We sent a verification link to <strong>{pending}</strong>. Please
+          verify your email to activate your account.
+        </p>
+        {isOrderRedirect && (
+          <p className="notice">
+            Your order is saved on this browser. Open the link here to continue
+            straight to payment.
+          </p>
+        )}
+        <small>
+          The link expires after a while. Can&apos;t find it? Check your spam
+          or promotions folder.
+        </small>
+        <Button
+          variant="outline"
+          disabled={busy || cooldown > 0}
+          onClick={() => void resend()}
+        >
+          {busy ? "Sending…" : resendLabel}
+        </Button>
+        {error && (
+          <p role="alert" className="error-notice">
+            {error}
+          </p>
+        )}
+        {message && (
+          <p role="status" className="notice">
+            {message}
+          </p>
+        )}
+        <div className="portal-actions">
+          <button type="button" onClick={() => switchMode("login")}>
+            Already verified? Sign in
+          </button>
+        </div>
+      </section>
+    );
+  const googleButton = google && mode !== "recover" && (
+    <>
+      <div className="portal-auth-divider" aria-hidden="true">
+        <span>or</span>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="portal-google"
+        disabled={busy}
+        onClick={() => void submit("google")}
+      >
+        Continue with Google
+      </Button>
+    </>
+  );
   return (
     <section className="portal-auth panel">
       {isOrderRedirect && (
@@ -73,7 +180,8 @@ export function AccountAuth({
         >
           <strong style={{ color: "#4ade80" }}>Your order is reserved!</strong>
           <span style={{ color: "#cbd5e1", fontSize: "0.88rem" }}>
-            Create a quick store username and password (or sign in below) to view payment instructions and open your live order chat.
+            Create a quick store account (or sign in below) to view payment
+            instructions and open your live order chat.
           </span>
         </div>
       )}
@@ -94,6 +202,7 @@ export function AccountAuth({
         need them.
       </p>
       <form
+        key={mode}
         className="form-stack"
         onSubmit={(e) => {
           e.preventDefault();
@@ -106,21 +215,51 @@ export function AccountAuth({
           );
         }}
       >
-        <label>
-          YeneLoot username
-          <input
-            name="username"
-            autoComplete="username"
-            required
-            minLength={3}
-            maxLength={24}
-            pattern="[a-zA-Z][a-zA-Z0-9_]{2,23}"
-          />
-        </label>
-        <small>
-          This is your store login, separate from your Epic or PlayStation
-          username.
-        </small>
+        {mode === "signup" ? (
+          <>
+            <label>
+              Username
+              <input
+                name="username"
+                autoComplete="username"
+                required
+                minLength={3}
+                maxLength={24}
+                pattern="[a-zA-Z][a-zA-Z0-9_]{2,23}"
+                title="3–24 letters, numbers or underscores, starting with a letter"
+              />
+            </label>
+            <small>
+              Your store login, separate from your Epic or PlayStation username.
+            </small>
+            <label>
+              {emailRequired ? "Email" : "Email (recommended)"}
+              <input
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                required={emailRequired}
+              />
+            </label>
+            <small>
+              We&apos;ll send a link to verify it. A verified email lets you
+              sign in with it and recover your account.
+            </small>
+          </>
+        ) : (
+          <label>
+            Username or Email
+            <input
+              name="identifier"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              maxLength={254}
+            />
+          </label>
+        )}
         {mode !== "recover" && (
           <label>
             Password
@@ -136,23 +275,7 @@ export function AccountAuth({
             />
           </label>
         )}
-        {mode === "signup" && (
-          <>
-            <label>
-              Email {emailRequired ? "" : "(optional)"}
-              <input
-                name="email"
-                type="email"
-                autoComplete="email"
-                required={emailRequired}
-              />
-            </label>
-            <small>
-              Adding an email lets you recover your account. Without one, save
-              your username and password carefully.
-            </small>
-          </>
-        )}
+        {mode === "signup" && <small>Use at least 12 characters.</small>}
         <Button type="submit" disabled={busy}>
           {busy
             ? "Please wait…"
@@ -167,19 +290,21 @@ export function AccountAuth({
                   : "Sign in & continue"}
         </Button>
       </form>
-      {google && mode !== "recover" && (
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => void submit("google")}
-        >
-          Continue with Google
-        </Button>
-      )}
+      {googleButton}
       {error && (
-        <p role="alert" className="error-notice">
-          {error}
-        </p>
+        <div role="alert" className="error-notice">
+          <p>{error}</p>
+          {unverified && pending && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || cooldown > 0}
+              onClick={() => void resend()}
+            >
+              {resendLabel}
+            </Button>
+          )}
+        </div>
       )}
       {message && (
         <p role="status" className="notice">
@@ -189,11 +314,7 @@ export function AccountAuth({
       <div className="portal-actions">
         <button
           type="button"
-          onClick={() => {
-            setMode(mode === "signup" ? "login" : "signup");
-            setError("");
-            setMessage("");
-          }}
+          onClick={() => switchMode(mode === "signup" ? "login" : "signup")}
         >
           {mode === "signup"
             ? "Already have an account? Sign in"
@@ -203,7 +324,7 @@ export function AccountAuth({
         </button>
         <button
           type="button"
-          onClick={() => setMode(mode === "recover" ? "login" : "recover")}
+          onClick={() => switchMode(mode === "recover" ? "login" : "recover")}
         >
           {mode === "recover" ? "Back to sign in" : "Forgot password?"}
         </button>

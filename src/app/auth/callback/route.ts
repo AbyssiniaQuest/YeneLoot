@@ -1,22 +1,64 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import type { EmailOtpType } from "@supabase/supabase-js";
 import { authClient, sign } from "@/server/auth";
 import { completeOAuthProfile, safeNext } from "@/server/customer-auth";
+const OTP_TYPES = new Set<EmailOtpType>([
+  "signup",
+  "email",
+  "recovery",
+  "invite",
+  "magiclink",
+  "email_change",
+]);
+function loginRedirect(origin: string, notice: string) {
+  return NextResponse.redirect(
+    new URL(`/account/login?notice=${notice}`, origin),
+  );
+}
 export async function GET(request: Request) {
   const url = new URL(request.url),
-    origin = process.env.APP_URL || url.origin;
+    origin = process.env.APP_URL || url.origin,
+    params = url.searchParams;
+  // Supabase reports expired or reused email links as query parameters.
+  const linkError = params.get("error_code") || params.get("error");
+  if (linkError)
+    return loginRedirect(
+      origin,
+      /expired|otp/i.test(linkError) ? "link-expired" : "signin-failed",
+    );
+  const code = params.get("code"),
+    tokenHash = params.get("token_hash"),
+    otpType = params.get("type") as EmailOtpType | null;
+  let recovery = params.get("flow") === "recovery" || otpType === "recovery";
   try {
-    const code = url.searchParams.get("code");
-    if (!code) throw new Error("Missing authentication code");
-    const { error } = await (
-      await authClient()
-    ).auth.exchangeCodeForSession(code);
-    if (error) throw error;
+    const client = await authClient();
+    if (code) {
+      const { error } = await client.auth.exchangeCodeForSession(code);
+      if (error) {
+        // A verification link opened in another browser has no PKCE verifier,
+        // but Supabase has already confirmed the email address by this point.
+        const hasVerifier = (await cookies())
+          .getAll()
+          .some((c) => c.name.endsWith("-code-verifier"));
+        return loginRedirect(
+          origin,
+          recovery || hasVerifier ? "signin-failed" : "verified",
+        );
+      }
+    } else if (tokenHash && otpType && OTP_TYPES.has(otpType)) {
+      const { error } = await client.auth.verifyOtp({
+        token_hash: tokenHash,
+        type: otpType,
+      });
+      if (error) return loginRedirect(origin, "link-expired");
+      recovery = otpType === "recovery";
+    } else throw new Error("Missing authentication code");
     const profile = await completeOAuthProfile(),
       jar = await cookies();
     const next = safeNext(jar.get("yl-auth-next")?.value);
     jar.delete("yl-auth-next");
-    if (url.searchParams.get("flow") === "recovery") {
+    if (recovery) {
       jar.set(
         "yl-recovery",
         sign(
@@ -43,11 +85,6 @@ export async function GET(request: Request) {
       ),
     );
   } catch {
-    return NextResponse.redirect(
-      new URL(
-        "/account/login?error=Sign-in%20could%20not%20be%20completed.%20Please%20try%20again.",
-        origin,
-      ),
-    );
+    return loginRedirect(origin, "signin-failed");
   }
 }

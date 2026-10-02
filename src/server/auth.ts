@@ -11,6 +11,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDemo, readState, serviceClient } from "./repository";
 import { assertPermission, type Permission } from "@/lib/permissions";
+import { supabaseCookieOptions } from "@/lib/session-cookies";
 export function localCredentials() {
   const directory = process.env.DATA_DIR ?? path.join(process.cwd(), ".data");
   mkdirSync(directory, { recursive: true });
@@ -55,6 +56,7 @@ export async function authClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: supabaseCookieOptions(),
       cookies: {
         getAll: () => store.getAll(),
         setAll: (values) => {

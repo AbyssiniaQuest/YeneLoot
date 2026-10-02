@@ -24,7 +24,7 @@ async function signup(page: Page) {
   await page
     .getByRole("button", { name: "Create an account", exact: true })
     .click();
-  await page.getByLabel("YeneLoot username").fill(username);
+  await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create account & continue" }).click();
   await expect(page).toHaveURL(/\/account$/);
@@ -62,7 +62,7 @@ test("V-Bucks Buy signs in and opens payment without gaming details", async ({ p
   await expect(page).toHaveURL(/\/account\/login\?next=/);
   const username = `qa_${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`;
   await page.getByRole("button", { name: "Create an account", exact: true }).click();
-  await page.getByLabel("YeneLoot username").fill(username);
+  await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(`QA-only-${crypto.randomUUID()}`);
   await page.getByRole("button", { name: "Create account & continue" }).click();
   await expect(page).toHaveURL(/\/account\/orders\/[^/]+\/payment$/, { timeout: 15000 });
@@ -261,7 +261,7 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
   ).toBeVisible();
   await post(page.request, "/api/customer/auth", { action: "logout" });
   await page.goto("/account/login");
-  await page.getByLabel("YeneLoot username").fill(credentials.username);
+  await page.getByLabel("Username or Email").fill(credentials.username);
   await page.getByLabel("Password", { exact: true }).fill(credentials.password);
   await page.getByRole("button", { name: "Sign in & continue" }).click();
   await expect(page).toHaveURL(/\/account$/);

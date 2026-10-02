@@ -9,10 +9,18 @@ import {
 import { z } from "zod";
 import { authClient, currentAdmin, sign } from "./auth";
 import { isDemo, mutateState, readOperationalState, serviceClient } from "./repository";
-import type { CustomerProfile } from "@/lib/portal-types";
+import type {
+  CustomerAuth,
+  CustomerProfile,
+  PortalState,
+} from "@/lib/portal-types";
 import { attachOrder, type PortalActor } from "@/lib/portal-workflow";
 import { tokenHash } from "@/lib/orders";
 import { hasPermission } from "@/lib/permissions";
+import {
+  SESSION_MAX_AGE_SECONDS,
+  persistentCookieOptions,
+} from "@/lib/session-cookies";
 export const customerUsername = z
   .string()
   .trim()
@@ -48,6 +56,7 @@ function newProfile(
   authUserId: string,
   username: string,
   google = false,
+  usernamePending = google,
 ): CustomerProfile {
   const now = new Date().toISOString();
   return {
@@ -59,7 +68,7 @@ function newProfile(
     phone: "",
     avatarUrl: "",
     googleConnected: google,
-    usernamePending: google,
+    usernamePending,
     sessionVersion: 1,
     gamingAccounts: [],
     createdAt: now,
@@ -71,20 +80,62 @@ async function setLocalSession(profile: CustomerProfile) {
     JSON.stringify({
       id: profile.id,
       version: profile.sessionVersion,
-      expires: Date.now() + 7 * 86400000,
+      expires: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
     }),
   ).toString("base64url");
   (await cookies()).set(
     "yl-customer",
     `${payload}.${sign("customer:" + payload)}`,
-    {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: false,
-      path: "/",
-      maxAge: 7 * 86400,
-    },
+    persistentCookieOptions(),
   );
+}
+/** Remembers where to send the customer after an email or Google round trip. */
+export async function rememberAuthRedirect(next: string, maxAge = 600) {
+  (await cookies()).set("yl-auth-next", next, persistentCookieOptions(maxAge));
+}
+const GENERATED_LOGIN_DOMAIN = "@accounts.yeneloot.invalid";
+const INVALID_LOGIN =
+  "Username, email or password is incorrect. If you joined with Google, use Continue with Google.";
+export const EMAIL_NOT_VERIFIED = "email_not_verified";
+export class EmailNotVerifiedError extends Error {
+  readonly code = EMAIL_NOT_VERIFIED;
+  constructor() {
+    super(
+      "Your email is not verified yet. Please check your inbox or resend the verification email.",
+    );
+  }
+}
+/** Resolves a username or email to the server-only customer records. */
+function findCustomerByIdentifier(
+  state: Pick<PortalState, "customerProfiles" | "customerAuth">,
+  raw: string,
+): { profile: CustomerProfile; mapping: CustomerAuth } | null {
+  const identifier = raw.trim().toLowerCase();
+  if (!identifier || identifier.length > 254) return null;
+  let profile: CustomerProfile | undefined, mapping: CustomerAuth | undefined;
+  if (identifier.includes("@")) {
+    if (
+      identifier.endsWith(GENERATED_LOGIN_DOMAIN) ||
+      !z.email().safeParse(identifier).success
+    )
+      return null;
+    mapping = state.customerAuth.find(
+      (a) =>
+        a.recoveryEmail.toLowerCase() === identifier ||
+        a.loginEmail.toLowerCase() === identifier,
+    );
+    profile = mapping
+      ? state.customerProfiles.find((p) => p.id === mapping!.customerId)
+      : undefined;
+  } else {
+    const username = customerUsername.safeParse(identifier);
+    if (!username.success) return null;
+    profile = state.customerProfiles.find((p) => p.username === username.data);
+    mapping = profile
+      ? state.customerAuth.find((a) => a.customerId === profile!.id)
+      : undefined;
+  }
+  return profile && mapping ? { profile, mapping } : null;
 }
 export async function currentCustomer(): Promise<CustomerProfile | null> {
   if (isDemo()) {
@@ -146,6 +197,11 @@ export async function claimGuestOrders(profile: CustomerProfile) {
         attachOrder(s, order, profile);
   });
 }
+const ACCOUNT_UNAVAILABLE =
+  "Account could not be created. Try signing in or recovering your account.";
+function verificationRedirect() {
+  return `${process.env.APP_URL}/auth/callback`;
+}
 export async function registerCustomer(raw: {
   username: string;
   password: string;
@@ -160,9 +216,20 @@ export async function registerCustomer(raw: {
   if (state.settings.customerEmailRequired && !email)
     throw new Error("An email address is required for new accounts");
   if (email) z.email().parse(email);
+  if (email && email.endsWith(GENERATED_LOGIN_DOMAIN))
+    throw new Error("Use a real email address");
+  const emailTaken = (s: Pick<PortalState, "customerAuth">) =>
+    !!email &&
+    s.customerAuth.some(
+      (a) =>
+        a.recoveryEmail.toLowerCase() === email ||
+        a.loginEmail.toLowerCase() === email,
+    );
+  if (emailTaken(state)) throw new Error(ACCOUNT_UNAVAILABLE);
   let authUserId: string = randomUUID();
-  const loginEmail = email || `${randomUUID()}@accounts.yeneloot.invalid`;
-  let needsConfirmation = false;
+  const loginEmail = email || `${randomUUID()}${GENERATED_LOGIN_DOMAIN}`;
+  let needsConfirmation = false,
+    createdAuthUser = false;
   if (!isDemo()) {
     if (email) {
       const { data, error } = await (
@@ -171,14 +238,12 @@ export async function registerCustomer(raw: {
         email,
         password,
         options: {
-          emailRedirectTo: `${process.env.APP_URL}/auth/callback`,
+          emailRedirectTo: verificationRedirect(),
           data: { yeneloot_username: username },
         },
       });
       if (error || !data.user || !data.user.identities?.length)
-        throw new Error(
-          "Account could not be created. Try signing in or recovering your account.",
-        );
+        throw new Error(ACCOUNT_UNAVAILABLE);
       authUserId = data.user.id;
       needsConfirmation = !data.session;
     } else {
@@ -191,6 +256,12 @@ export async function registerCustomer(raw: {
       if (error || !data.user) throw new Error("Account could not be created");
       authUserId = data.user.id;
     }
+    // Supabase returns an existing unconfirmed user for a repeated sign-up.
+    // Only an auth user created by this request may be rolled back.
+    createdAuthUser = !(await readOperationalState()).customerProfiles.some(
+      (p) => p.authUserId === authUserId,
+    );
+    if (!createdAuthUser) throw new Error(ACCOUNT_UNAVAILABLE);
   }
   const profile = newProfile(authUserId, username);
   try {
@@ -198,7 +269,8 @@ export async function registerCustomer(raw: {
       if (
         s.customerProfiles.some(
           (p) => p.username === username || p.authUserId === authUserId,
-        )
+        ) ||
+        emailTaken(s)
       )
         throw new Error("That account is unavailable");
       s.customerProfiles.push(profile);
@@ -212,7 +284,8 @@ export async function registerCustomer(raw: {
       });
     });
   } catch (error) {
-    if (!isDemo()) await serviceClient().auth.admin.deleteUser(authUserId);
+    if (createdAuthUser)
+      await serviceClient().auth.admin.deleteUser(authUserId);
     throw error;
   }
   if (needsConfirmation) return { needsConfirmation: true };
@@ -226,61 +299,132 @@ export async function registerCustomer(raw: {
   await claimGuestOrders(profile);
   return { needsConfirmation: false };
 }
+function isEmailNotConfirmed(error: { code?: string; message?: string }) {
+  return (
+    error.code === "email_not_confirmed" ||
+    /email not confirmed/i.test(error.message ?? "")
+  );
+}
+/** Signs in with a YeneLoot username or the account's email address. */
 export async function loginCustomer(raw: {
-  username: string;
+  identifier: string;
   password: string;
 }) {
-  const username = customerUsername.parse(raw.username),
-    password = z.string().min(1).max(128).parse(raw.password);
-  const s = await readOperationalState(),
-    profile = s.customerProfiles.find((p) => p.username === username),
-    mapping = s.customerAuth.find((a) => a.customerId === profile?.id);
-  if (!profile || !mapping) {
+  const password = z.string().min(1).max(128).parse(raw.password);
+  const found = findCustomerByIdentifier(
+    await readOperationalState(),
+    raw.identifier,
+  );
+  if (!found) {
     if (isDemo()) localPasswordHash(password);
-    throw new Error("Username or password is incorrect");
+    throw new Error(INVALID_LOGIN);
   }
+  const { profile, mapping } = found;
   if (isDemo()) {
     if (
       !mapping.passwordHash ||
       !checkLocalPassword(password, mapping.passwordHash)
     )
-      throw new Error("Username or password is incorrect");
+      throw new Error(INVALID_LOGIN);
     await setLocalSession(profile);
   } else {
     const { error } = await (
       await authClient()
     ).auth.signInWithPassword({ email: mapping.loginEmail, password });
-    if (error)
-      throw new Error(
-        "Sign-in failed. Check your credentials and confirm your email if one was provided.",
-      );
+    if (error) {
+      // Supabase reports an unconfirmed email only after the password matched.
+      if (isEmailNotConfirmed(error)) throw new EmailNotVerifiedError();
+      throw new Error(INVALID_LOGIN);
+    }
   }
   await claimGuestOrders(profile);
   return profile;
 }
+/** Re-sends the sign-up verification email. Silent for unknown accounts. */
+export async function resendVerificationEmail(identifier: string) {
+  if (isDemo()) return;
+  const found = findCustomerByIdentifier(
+    await readOperationalState(),
+    identifier,
+  );
+  const email = found?.mapping.recoveryEmail;
+  if (!email) return;
+  await (
+    await authClient()
+  ).auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: verificationRedirect() },
+  });
+}
+/** The verified recovery address for a username or email, if any. */
+export async function recoveryEmailFor(identifier: string) {
+  return (
+    findCustomerByIdentifier(await readOperationalState(), identifier)?.mapping
+      .recoveryEmail || ""
+  );
+}
+/**
+ * Completes a Supabase session created by Google OAuth or an email link:
+ * creates or links the customer profile and claims guest draft orders.
+ */
 export async function completeOAuthProfile() {
   const { data, error } = await (await authClient()).auth.getUser();
   if (error || !data.user) throw new Error("Sign-in could not be completed");
   const user = data.user;
-  const profile = await mutateState((s) => {
-    const existing = s.customerProfiles.find((p) => p.authUserId === user.id);
-    if (existing) return existing;
-    const p = newProfile(
-      user.id,
-      `player_${randomBytes(6).toString("hex")}`,
-      true,
-    );
-    s.customerProfiles.push(p);
-    s.customerAuth.push({
-      id: randomUUID(),
-      customerId: p.id,
-      loginEmail: user.email || "",
-      recoveryEmail: user.email || "",
-      passwordHash: null,
-      createdAt: p.createdAt,
-    });
-    return p;
-  });
+  const providers = Array.isArray(user.app_metadata?.providers)
+    ? (user.app_metadata.providers as string[])
+    : [];
+  const viaGoogle =
+    user.app_metadata?.provider === "google" ||
+    providers.includes("google") ||
+    !!user.identities?.some((i) => i.provider === "google");
+  const email = (user.email || "").toLowerCase();
+  const current = await readOperationalState();
+  const known = current.customerProfiles.find((p) => p.authUserId === user.id);
+  const needsWrite =
+    !known ||
+    (viaGoogle && !known.googleConnected) ||
+    !current.customerAuth.some((a) => a.customerId === known.id);
+  const profile = !needsWrite
+    ? known!
+    : await mutateState((s) => {
+        const now = new Date().toISOString();
+        let p = s.customerProfiles.find((x) => x.authUserId === user.id);
+        if (p) {
+          if (viaGoogle && !p.googleConnected) {
+            p.googleConnected = true;
+            p.updatedAt = now;
+          }
+        } else {
+          const requested = customerUsername.safeParse(
+            user.user_metadata?.yeneloot_username ?? "",
+          );
+          const username =
+            requested.success &&
+            !s.customerProfiles.some((x) => x.username === requested.data)
+              ? requested.data
+              : null;
+          p = newProfile(
+            user.id,
+            username ?? `player_${randomBytes(6).toString("hex")}`,
+            viaGoogle,
+            !username,
+          );
+          s.customerProfiles.push(p);
+        }
+        const owner = p;
+        if (!s.customerAuth.some((a) => a.customerId === owner.id))
+          s.customerAuth.push({
+            id: randomUUID(),
+            customerId: owner.id,
+            loginEmail: email,
+            recoveryEmail: email,
+            passwordHash: null,
+            createdAt: now,
+          });
+        return owner;
+      });
   await claimGuestOrders(profile);
   return profile;
 }
