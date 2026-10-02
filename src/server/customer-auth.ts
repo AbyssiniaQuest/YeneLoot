@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import {
   randomBytes,
+  randomInt,
   randomUUID,
   scryptSync,
   timingSafeEqual,
@@ -17,6 +18,11 @@ import type {
 import { attachOrder, type PortalActor } from "@/lib/portal-workflow";
 import { tokenHash } from "@/lib/orders";
 import { hasPermission } from "@/lib/permissions";
+import {
+  displayNameFor,
+  pickUsername,
+  usernameBase,
+} from "@/lib/customer-identity";
 import {
   SESSION_MAX_AGE_SECONDS,
   persistentCookieOptions,
@@ -56,14 +62,15 @@ function newProfile(
   authUserId: string,
   username: string,
   google = false,
-  usernamePending = google,
+  usernamePending = false,
+  displayName = "",
 ): CustomerProfile {
   const now = new Date().toISOString();
   return {
     id: randomUUID(),
     authUserId,
     username,
-    displayName: "",
+    displayName,
     telegramUsername: "",
     phone: "",
     avatarUrl: "",
@@ -380,6 +387,10 @@ export async function completeOAuthProfile() {
     providers.includes("google") ||
     !!user.identities?.some((i) => i.provider === "google");
   const email = (user.email || "").toLowerCase();
+  const meta = user.user_metadata as Record<string, unknown> | undefined;
+  const fullName = [meta?.full_name, meta?.name].find(
+    (v): v is string => typeof v === "string" && v.trim().length > 0,
+  );
   const current = await readOperationalState();
   const known = current.customerProfiles.find((p) => p.authUserId === user.id);
   const needsWrite =
@@ -400,16 +411,20 @@ export async function completeOAuthProfile() {
           const requested = customerUsername.safeParse(
             user.user_metadata?.yeneloot_username ?? "",
           );
+          const taken = (name: string) =>
+            s.customerProfiles.some((x) => x.username === name);
+          // A username chosen at sign-up wins; otherwise build a readable one
+          // from the email prefix or the Google name, never a random string.
           const username =
-            requested.success &&
-            !s.customerProfiles.some((x) => x.username === requested.data)
+            requested.success && !taken(requested.data)
               ? requested.data
-              : null;
+              : pickUsername(usernameBase(email, fullName), taken, randomInt);
           p = newProfile(
             user.id,
-            username ?? `player_${randomBytes(6).toString("hex")}`,
+            username,
             viaGoogle,
-            !username,
+            false,
+            displayNameFor(fullName, viaGoogle ? email : ""),
           );
           s.customerProfiles.push(p);
         }

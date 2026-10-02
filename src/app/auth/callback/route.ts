@@ -76,14 +76,9 @@ export async function GET(request: Request) {
         new URL("/account/security?recovery=1", origin),
       );
     }
-    return NextResponse.redirect(
-      new URL(
-        profile.usernamePending
-          ? `/account/profile?next=${encodeURIComponent(next)}`
-          : next,
-        origin,
-      ),
-    );
+    // Usernames are generated cleanly on first sign-in, so go straight to the
+    // destination. completeOAuthProfile() has already claimed guest orders.
+    return NextResponse.redirect(new URL(next, origin));
   } catch {
     return loginRedirect(origin, "signin-failed");
   }
