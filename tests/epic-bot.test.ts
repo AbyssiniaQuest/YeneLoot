@@ -1,0 +1,706 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Order } from "../src/lib/types";
+import {
+  EpicAuthClient,
+  getEpicBotCredentials,
+  exchangeAuthCodeForDeviceAuth,
+  EPIC_AUTH_CLIENTS,
+} from "../src/server/epic/auth-client";
+import { getDailyGiftingQuota } from "../src/server/epic/quota-tracker";
+import { checkCustomerFriendship } from "../src/server/epic/friends-service";
+import { mutateState } from "../src/server/repository";
+import { getAccountGiftingSlots } from "../src/lib/epic-workflow";
+
+describe("Epic Permanent Auth Client (device_auth & self-healing)", () => {
+  const origEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.EPIC_BOT_ACCOUNT_ID = "bot-account-123";
+    process.env.EPIC_BOT_DEVICE_ID = "bot-device-456";
+    process.env.EPIC_BOT_SECRET = "bot-secret-789";
+  });
+
+  afterEach(() => {
+    process.env = { ...origEnv };
+    vi.unstubAllGlobals();
+  });
+
+  it("reads permanent credentials from environment variables", () => {
+    const creds = getEpicBotCredentials();
+    expect(creds.isConfigured).toBe(true);
+    expect(creds.accountId).toBe("bot-account-123");
+    expect(creds.deviceId).toBe("bot-device-456");
+    expect(creds.secret).toBe("bot-secret-789");
+  });
+
+  it("authenticates via device_auth and caches token for subsequent calls", async () => {
+    const client = new EpicAuthClient();
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        access_token: "mock-access-token-1",
+        token_type: "bearer",
+        expires_in: 28800,
+        account_id: "bot-account-123",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const token1 = await client.getAccessToken();
+    expect(token1).toBe("mock-access-token-1");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Call again - should hit in-memory cache without extra fetch
+    const token2 = await client.getAccessToken();
+    expect(token2).toBe("mock-access-token-1");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("self-heals automatically when receiving HTTP 401 by acquiring a fresh token and retrying", async () => {
+    const client = new EpicAuthClient();
+    let authCount = 0;
+    let apiCount = 0;
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/account/api/oauth/token")) {
+        authCount++;
+        return Promise.resolve(
+          Response.json({
+            access_token: `token-version-${authCount}`,
+            expires_in: 28800,
+            account_id: "bot-account-123",
+          }),
+        );
+      }
+      // Target API call
+      apiCount++;
+      if (apiCount === 1) {
+        // First attempt fails with 401 Expired
+        return Promise.resolve(new Response("Unauthorized", { status: 401 }));
+      }
+      // Retry succeeds
+      return Promise.resolve(Response.json({ success: true }));
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await client.fetchWithAuth("https://api.epicgames.com/test-endpoint");
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.success).toBe(true);
+
+    // Auth should be called twice (initial + self-heal refresh)
+    expect(authCount).toBe(2);
+    // Target endpoint should be called twice (failed attempt + retry)
+    expect(apiCount).toBe(2);
+  });
+});
+
+describe("Epic Daily Gift Limit Tracker (5/5 Quota Management)", () => {
+  it("allows gifting when fewer than 5 orders are sent in rolling 24h", async () => {
+    const quota = await getDailyGiftingQuota();
+    expect(quota.maxSlots).toBe(5);
+    expect(quota.giftingAvailable).toBe(true);
+    expect(quota.remainingSlots).toBeGreaterThanOrEqual(0);
+  });
+
+  it("blocks gifting and calculates remaining hours when 5 gifts are sent in rolling 24h", async () => {
+    const now = new Date();
+    // Simulate 5 completed gift orders in database
+    await mutateState((state) => {
+      for (let i = 0; i < 5; i++) {
+        state.orders.push({
+          id: `gift-order-test-${i}`,
+          orderNumber: `YL-GIFT-${i}`,
+          orderType: "FORTNITE_GIFT",
+          status: "COMPLETED",
+          paymentStatus: "VERIFIED",
+          fulfillmentStatus: "DELIVERED",
+          etbTotal: 1000,
+          productTitleSnapshot: "Test Fortnite Gift",
+          createdAt: new Date(now.getTime() - (i + 1) * 3600000).toISOString(),
+          customerId: "test-cust",
+          idempotencyKey: `idemp-gift-${i}`,
+        } as unknown as Order);
+      }
+    });
+
+    const quota = await getDailyGiftingQuota();
+    expect(quota.giftingAvailable).toBe(false);
+    expect(quota.remainingSlots).toBe(0);
+    expect(quota.nextAvailableSlotInHours).toBeGreaterThan(0);
+    expect(quota.message).toContain("Today's instant gifting slots are full");
+
+    // Clean up mock orders
+    await mutateState((state) => {
+      state.orders = state.orders.filter((o) => !o.id.startsWith("gift-order-test-"));
+    });
+  });
+});
+
+describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
+  const origEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.EPIC_BOT_ACCOUNT_ID = "bot-account-123";
+    process.env.EPIC_BOT_DEVICE_ID = "bot-device-456";
+    process.env.EPIC_BOT_SECRET = "bot-secret-789";
+  });
+
+  afterEach(() => {
+    process.env = { ...origEnv };
+    vi.unstubAllGlobals();
+  });
+
+  it("identifies non-existent Epic accounts and returns USER_NOT_FOUND", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/oauth/token")) {
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      }
+      if (url.includes("/displayName/")) {
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await checkCustomerFriendship("UnknownEpicGamer999");
+    expect(result.status).toBe("USER_NOT_FOUND");
+    expect(result.message).toContain("Epic Games account not found");
+  });
+
+  it("evaluates ELIGIBLE when customer has been friends with bot for >= 48 hours", async () => {
+    const fiftyHoursAgo = new Date(Date.now() - 50 * 3600000).toISOString();
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/oauth/token")) {
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      }
+      if (url.includes("/displayName/")) {
+        return Promise.resolve(Response.json({ id: "cust-acc-1", displayName: "ProGamerET" }));
+      }
+      if (url.includes("/summary")) {
+        return Promise.resolve(
+          Response.json({
+            friends: [{ accountId: "cust-acc-1", created: fiftyHoursAgo }],
+            incoming: [],
+            outgoing: [],
+          }),
+        );
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await checkCustomerFriendship("ProGamerET");
+    expect(result.status).toBe("ELIGIBLE");
+    expect(result.hoursRemaining).toBe(0);
+    expect(result.elapsedHours).toBeGreaterThanOrEqual(48);
+  });
+
+  it("evaluates WAITING_PERIOD with accurate hours remaining when friendship is < 48 hours old", async () => {
+    const tenHoursAgo = new Date(Date.now() - 10 * 3600000).toISOString();
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/oauth/token")) {
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      }
+      if (url.includes("/displayName/")) {
+        return Promise.resolve(Response.json({ id: "cust-acc-2", displayName: "NewFriendET" }));
+      }
+      if (url.includes("/summary")) {
+        return Promise.resolve(
+          Response.json({
+            friends: [{ accountId: "cust-acc-2", created: tenHoursAgo }],
+            incoming: [],
+            outgoing: [],
+          }),
+        );
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await checkCustomerFriendship("NewFriendET");
+    expect(result.status).toBe("WAITING_PERIOD");
+    expect(result.hoursRemaining).toBe(38); // 48 - 10 = 38
+    expect(result.elapsedHours).toBe(10);
+  });
+
+  it("auto-accepts incoming friend request from customer and initiates 48h waiting period", async () => {
+    let accepted = false;
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes("/oauth/token")) {
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      }
+      if (url.includes("/displayName/")) {
+        return Promise.resolve(Response.json({ id: "cust-acc-3", displayName: "PendingFriendET" }));
+      }
+      if (url.includes("/friends/api/v1/bot-account-123/friends/cust-acc-3") && init?.method === "POST") {
+        accepted = true;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      if (url.includes("/summary")) {
+        return Promise.resolve(
+          Response.json({
+            friends: [],
+            incoming: [{ accountId: "cust-acc-3", created: new Date().toISOString() }],
+            outgoing: [],
+          }),
+        );
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await checkCustomerFriendship("PendingFriendET");
+    expect(accepted).toBe(true);
+    expect(result.status).toBe("WAITING_PERIOD");
+    expect(result.autoAccepted).toBe(true);
+    expect(result.hoursRemaining).toBe(48);
+  });
+
+  it("returns NOT_FRIENDS when customer is not in bot friend list", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/oauth/token")) {
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      }
+      if (url.includes("/displayName/")) {
+        return Promise.resolve(Response.json({ id: "cust-acc-4", displayName: "StrangerGamer" }));
+      }
+      if (url.includes("/summary")) {
+        return Promise.resolve(Response.json({ friends: [], incoming: [], outgoing: [] }));
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await checkCustomerFriendship("StrangerGamer");
+    expect(result.status).toBe("NOT_FRIENDS");
+    expect(result.botUsername).toBeDefined();
+    expect(result.message).toContain("Not friends yet");
+  });
+
+  it("provides multi-bot details and truthfully warns that adding an unadded bot requires 48 hours and will not give instant delivery today", async () => {
+    // Setup two active bots in state safely
+    await mutateState((s) => {
+      for (const a of s.sellerAccounts) {
+        if (a.id !== "test-sync-bot") {
+          a.isHidden = true;
+        }
+      }
+      const botA = s.sellerAccounts.find((a) => a.id === "test-sync-bot");
+      if (botA) {
+        botA.displayName = "AbyQuest";
+        botA.availableSlots = 0;
+        botA.nextRecoveryText = "Today at 4:15 PM";
+        botA.epicAccountId = "bot-account-123";
+        botA.isHidden = false;
+        botA.isEnabled = true;
+        botA.acceptNewOrders = true;
+      }
+      let botB = s.sellerAccounts.find((a) => a.id === "bot-account-b");
+      if (!botB) {
+        const newBotB = {
+          id: "bot-account-b",
+          label: "Secondary Bot",
+          displayName: "AQ Support",
+          epicAccountId: "bot-b-id",
+          accountReference: "bot-b-id",
+          deviceId: "dev-b",
+          secret: "sec-b",
+          isEnabled: true,
+          isActive: true,
+          isPrimary: false,
+          priority: 5,
+          status: "ACTIVE" as const,
+          acceptNewOrders: true,
+          availableSlots: 5,
+          nextRecoveryText: null,
+          notes: JSON.stringify({ deviceId: "dev-b", secret: "sec-b", epicAccountId: "bot-b-id" }),
+          region: "GLOBAL",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          lastCheckedAt: new Date().toISOString(),
+        };
+        s.sellerAccounts.push(newBotB);
+      } else {
+        botB.displayName = "AQ Support";
+        botB.availableSlots = 5;
+        botB.isHidden = false;
+        botB.isEnabled = true;
+        botB.acceptNewOrders = true;
+      }
+    });
+
+    const fiftyHoursAgo = new Date(Date.now() - 50 * 3600000).toISOString();
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const urlStr = String(url);
+      if (urlStr.includes("/oauth/token")) {
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      }
+      if (urlStr.includes("/displayName/")) {
+        return Promise.resolve(Response.json({ id: "cust-acc-truthful", displayName: "GamerTruthful" }));
+      }
+      if (urlStr.includes("bot-account-123/summary")) {
+        // Customer is friends with Bot A for 50h
+        return Promise.resolve(Response.json({
+          friends: [{ accountId: "cust-acc-truthful", created: fiftyHoursAgo }],
+          incoming: [],
+          outgoing: [],
+        }));
+      }
+      if (urlStr.includes("bot-b-id/summary")) {
+        // Customer has NOT added Bot B
+        return Promise.resolve(Response.json({
+          friends: [],
+          incoming: [],
+          outgoing: [],
+        }));
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await checkCustomerFriendship("GamerTruthful");
+    expect(result.status).toBe("ELIGIBLE");
+    expect(result.bestBot?.botUsername).toBe("AbyQuest");
+    expect(result.bestBot?.effectiveSlots).toBe(0);
+    expect(result.bots?.length).toBe(2);
+
+    // Verify recommendation strictly adheres to truthful 48h rule:
+    // DOES NOT claim AQ Support offers instant delivery today
+    // Explicitly states the 48-hour wait and notes it prepares for future orders
+    expect(result.recommendation).toBeDefined();
+    expect(result.recommendation).toContain("AQ Support");
+    expect(result.recommendation).toContain("48-hour");
+    expect(result.recommendation).toContain("will not provide instant delivery today");
+    expect(result.recommendation).toContain("future orders");
+  });
+});
+
+describe("Account 5/5 Gifting Quota & Ethiopian Reset Time Schedule", () => {
+  it("computes 5 available slots when no gifts have been sent in 24h", () => {
+    const s = {
+      giftFulfillments: [],
+      orders: [],
+      settings: { timezone: "Africa/Addis_Ababa" },
+    } as unknown as import("../src/lib/types").State;
+
+    const quota = getAccountGiftingSlots(s, "seller-1");
+    expect(quota.maxSlots).toBe(5);
+    expect(quota.usedSlots).toBe(0);
+    expect(quota.remainingSlots).toBe(5);
+    expect(quota.isFull).toBe(false);
+    expect(quota.slots).toHaveLength(5);
+    expect(quota.slots.every((sl) => sl.isAvailable)).toBe(true);
+  });
+
+  it("calculates slot return timetable with today vs tomorrow in Ethiopian Time (UTC+3)", () => {
+    // Reference date: 2026-09-26 14:00 UTC = 17:00 (5:00 PM) EAT
+    const now = new Date("2026-09-26T14:00:00Z");
+
+    // Gift 1 sent 20 hours ago (resets in 4 hours -> today at 21:00 EAT)
+    const gift1Time = new Date(now.getTime() - 20 * 3600 * 1000).toISOString();
+    // Gift 2 sent 2 hours ago (resets in 22 hours -> tomorrow at 15:00 EAT)
+    const gift2Time = new Date(now.getTime() - 2 * 3600 * 1000).toISOString();
+
+    const s = {
+      giftFulfillments: [
+        { id: "g1", orderId: "ord-1", sellerAccountId: "seller-1", giftedAt: gift1Time, fulfillmentType: "MANUAL" },
+        { id: "g2", orderId: "ord-2", sellerAccountId: "seller-1", giftedAt: gift2Time, fulfillmentType: "MANUAL" },
+      ],
+      orders: [
+        { id: "ord-1", orderNumber: "YL-1001", sellerAccountId: "seller-1", orderType: "FORTNITE_GIFT", status: "COMPLETED", createdAt: gift1Time },
+        { id: "ord-2", orderNumber: "YL-1002", sellerAccountId: "seller-1", orderType: "FORTNITE_GIFT", status: "COMPLETED", createdAt: gift2Time },
+      ],
+      settings: { timezone: "Africa/Addis_Ababa" },
+    } as unknown as import("../src/lib/types").State;
+
+    const quota = getAccountGiftingSlots(s, "seller-1", now);
+    expect(quota.usedSlots).toBe(2);
+    expect(quota.remainingSlots).toBe(3);
+    expect(quota.isFull).toBe(false);
+
+    // Slot 1: oldest gift, resets in 4h (Today in EAT)
+    expect(quota.slots[0].isAvailable).toBe(false);
+    expect(quota.slots[0].orderNumber).toBe("YL-1001");
+    expect(quota.slots[0].resetsAtFormatted).toContain("Today at");
+    expect(quota.slots[0].resetsAtFormatted).toContain("EAT");
+    expect(quota.slots[0].resetsAtFormatted).toContain("4h");
+
+    // Slot 2: recent gift, resets in 22h (Tomorrow in EAT)
+    expect(quota.slots[1].isAvailable).toBe(false);
+    expect(quota.slots[1].orderNumber).toBe("YL-1002");
+    expect(quota.slots[1].resetsAtFormatted).toContain("Tomorrow at");
+    expect(quota.slots[1].resetsAtFormatted).toContain("EAT");
+    expect(quota.slots[1].resetsAtFormatted).toContain("22h");
+
+    // Slots 3, 4, 5 are available
+    expect(quota.slots[2].isAvailable).toBe(true);
+    expect(quota.slots[3].isAvailable).toBe(true);
+    expect(quota.slots[4].isAvailable).toBe(true);
+  });
+});
+
+describe("Epic Device Auth Exchange & Permission Recovery", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("exchanges launcher code and hops via exchange_code when direct deviceAuth lacks permissions", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      const urlStr = String(url);
+      const authHeader = String(init?.headers && (init.headers as Record<string, string>)["Authorization"]);
+      const body = String(init?.body || "");
+
+      // 1. Initial exchange: Android client fails (code was from launcher), then launcher client succeeds
+      if (urlStr.includes("/account/api/oauth/token") && authHeader.includes(EPIC_AUTH_CLIENTS.FORTNITE_ANDROID.basic) && body.includes("authorization_code")) {
+        return Promise.resolve(new Response(JSON.stringify({ errorMessage: "Code not found" }), { status: 400 }));
+      }
+      if (urlStr.includes("/account/api/oauth/token") && authHeader.includes(EPIC_AUTH_CLIENTS.LAUNCHER.basic) && body.includes("authorization_code")) {
+        return Promise.resolve(Response.json({
+          access_token: "launcher-access-token",
+          account_id: "epic-account-999",
+          displayName: "LauncherBotUser",
+        }));
+      }
+
+      // 2. Direct deviceAuth attempt with launcher token -> fails with permissions error
+      if (urlStr.includes("/deviceAuth") && authHeader.includes("Bearer launcher-access-token")) {
+        return Promise.resolve(new Response(JSON.stringify({
+          errorMessage: "Sorry your login does not posses the permissions 'account:public:account:deviceAuths CREATE' needed to perform the requested operation",
+        }), { status: 403 }));
+      }
+
+      // 3. Request exchange_code using launcher token -> succeeds
+      if (urlStr.includes("/account/api/oauth/exchange") && authHeader.includes("Bearer launcher-access-token")) {
+        return Promise.resolve(Response.json({
+          code: "intermediate-exchange-code-123",
+          expiresInSeconds: 300,
+        }));
+      }
+
+      // 4. Exchange intermediate exchange_code with Android client -> succeeds
+      if (urlStr.includes("/account/api/oauth/token") && authHeader.includes(EPIC_AUTH_CLIENTS.FORTNITE_ANDROID.basic) && body.includes("intermediate-exchange-code-123")) {
+        return Promise.resolve(Response.json({
+          access_token: "android-access-token",
+          account_id: "epic-account-999",
+          displayName: "LauncherBotUser",
+        }));
+      }
+
+      // 5. Retry deviceAuth with Android token -> succeeds!
+      if (urlStr.includes("/deviceAuth") && authHeader.includes("Bearer android-access-token")) {
+        return Promise.resolve(Response.json({
+          accountId: "epic-account-999",
+          deviceId: "brand-new-device-id-555",
+          secret: "brand-new-secret-777",
+        }));
+      }
+
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await exchangeAuthCodeForDeviceAuth(
+      "https://localhost/launcher/authorized?code=0123456789abcdef0123456789abcdef",
+    );
+
+    expect(result.accountId).toBe("epic-account-999");
+    expect(result.displayName).toBe("LauncherBotUser");
+    expect(result.deviceId).toBe("brand-new-device-id-555");
+    expect(result.secret).toBe("brand-new-secret-777");
+    expect(result.launcherAuth).toBe(EPIC_AUTH_CLIENTS.FORTNITE_ANDROID.basic);
+  });
+
+  it("creates deviceAuth directly when code is already from an authorized client", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      const urlStr = String(url);
+      const authHeader = String(init?.headers && (init.headers as Record<string, string>)["Authorization"]);
+
+      if (urlStr.includes("/account/api/oauth/token")) {
+        return Promise.resolve(Response.json({
+          access_token: "android-direct-token",
+          account_id: "epic-account-888",
+          displayName: "DirectBotUser",
+        }));
+      }
+
+      if (urlStr.includes("/deviceAuth") && authHeader.includes("Bearer android-direct-token")) {
+        return Promise.resolve(Response.json({
+          accountId: "epic-account-888",
+          deviceId: "direct-device-id",
+          secret: "direct-secret",
+        }));
+      }
+
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await exchangeAuthCodeForDeviceAuth("0123456789abcdef0123456789abcdef");
+    expect(result.accountId).toBe("epic-account-888");
+    expect(result.deviceId).toBe("direct-device-id");
+    expect(result.secret).toBe("direct-secret");
+  });
+
+  it("throws a descriptive error when authorization code is invalid or expired", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ errorMessage: "Sorry the authorization code you supplied was not found. It is possible that it was no longer valid" }), { status: 400 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      exchangeAuthCodeForDeviceAuth("invalid-or-expired-code-12345"),
+    ).rejects.toThrow("Epic Login failed");
+  });
+});
+
+describe("Epic Account Metrics & Friend List Synchronization", () => {
+  const origEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.EPIC_BOT_ACCOUNT_ID = "bot-account-123";
+    process.env.EPIC_BOT_DEVICE_ID = "bot-device-456";
+    process.env.EPIC_BOT_SECRET = "bot-secret-789";
+  });
+
+  afterEach(() => {
+    process.env = { ...origEnv };
+    vi.unstubAllGlobals();
+  });
+
+  it("syncAccountAllMetrics queries V-Bucks, MCP gifting quota, and friend count", async () => {
+    const { syncAccountAllMetrics } = await import("../src/server/epic/client");
+
+    // Seed test seller account
+    await mutateState((s) => {
+      const existing = s.sellerAccounts.find((a) => a.id === "test-sync-bot");
+      if (!existing) {
+        s.sellerAccounts.push({
+          id: "test-sync-bot",
+          displayName: "AbyQuest",
+          label: "AbyQuest",
+          accountReference: "bot-account-123",
+          epicAccountId: "bot-account-123",
+          deviceId: "bot-device-456",
+          secret: "bot-secret-789",
+          region: "GLOBAL",
+          notes: null,
+          isEnabled: true,
+          isActive: true,
+          isPrimary: true,
+          priority: 100,
+          status: "ACTIVE",
+          lastCheckedAt: null,
+          acceptNewOrders: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    });
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      const urlStr = String(url);
+
+      if (urlStr.includes("/account/api/oauth/token")) {
+        return Promise.resolve(Response.json({
+          access_token: "mock-valid-token",
+          token_type: "bearer",
+          expires_in: 28800,
+          account_id: "bot-account-123",
+        }));
+      }
+
+      if (urlStr.includes("/QueryProfile")) {
+        return Promise.resolve(Response.json({
+          profileRevision: 10,
+          profileChanges: [
+            {
+              profile: {
+                items: {
+                  "Currency:MtxPurchased": { quantity: 2800 },
+                  "Currency:MtxEarned": { quantity: 450 },
+                },
+                stats: {
+                  attributes: {
+                    gift_history: [],
+                  },
+                },
+              },
+            },
+          ],
+        }));
+      }
+
+      if (urlStr.includes("/summary")) {
+        return Promise.resolve(Response.json({
+          friends: [
+            { accountId: "friend-1", created: new Date().toISOString() },
+            { accountId: "friend-2", created: new Date().toISOString() },
+          ],
+          incoming: [],
+          outgoing: [],
+        }));
+      }
+
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await syncAccountAllMetrics("test-sync-bot");
+    expect(result.ok).toBe(true);
+    expect(result.vbucks).toBe(3250);
+    expect(result.availableSlots).toBe(5);
+    expect(result.usedSlots).toBe(0);
+    expect(result.friendsCount).toBe(2);
+    expect(result.displayName).toBe("AbyQuest");
+    expect(result.message).toContain("3,250 V-Bucks");
+    expect(result.message).toContain("5 slots ready");
+  });
+
+  it("syncAccountFriendList auto-accepts incoming requests and updates seller state", async () => {
+    const { syncAccountFriendList } = await import("../src/server/epic/friends-service");
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      const urlStr = String(url);
+
+      if (urlStr.includes("/account/api/oauth/token")) {
+        return Promise.resolve(Response.json({
+          access_token: "mock-valid-token",
+          expires_in: 28800,
+          account_id: "bot-account-123",
+        }));
+      }
+
+      if (urlStr.includes("/summary")) {
+        return Promise.resolve(Response.json({
+          friends: [{ accountId: "friend-1" }],
+          incoming: [{ accountId: "incoming-cust-99" }],
+          outgoing: [],
+        }));
+      }
+
+      // Auto-accept call
+      if (urlStr.includes("/friends/incoming-cust-99") && init?.method === "POST") {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await syncAccountFriendList("test-sync-bot");
+    expect(result.friendsCount).toBe(2); // 1 existing + 1 accepted
+    expect(result.acceptedCount).toBe(1);
+    expect(result.syncedAt).toBeDefined();
+  });
+});
+
+

@@ -1,0 +1,5 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY --chown=node:node scripts/payment-worker.mjs ./payment-worker.mjs
+USER node
+CMD ["node", "payment-worker.mjs"]

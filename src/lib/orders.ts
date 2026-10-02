@@ -1,0 +1,644 @@
+import {
+  approveAvailability,
+  approvalFor,
+  rememberFriendship,
+  matchingRelationships,
+  reuseFriendship,
+} from "./manual-workflow";
+import {
+  productRequirements,
+  allowedIdentity,
+  suggestSellerEpicAccount,
+  assignSeller,
+  recordFriendship,
+  verifyFriendship,
+  activeFriendship,
+  orderRequirements,
+} from "./epic-workflow";
+import { randomUUID, createHash } from "node:crypto";
+import type { Order, State, Staff } from "./types";
+import {
+  checkoutSchema,
+  orderActionSchema,
+  type CheckoutInput,
+} from "./validation";
+import { isPublicGame, isPublicShopItem } from "./business";
+import { calculateFortniteEtbPrice, calculateGameEtbPrice } from "./pricing";
+import { assertPermission } from "./permissions";
+import { z } from "zod";
+import { syncOrderConversation } from "./portal-workflow";
+import { nextTelegramContact } from "./support-routing";
+import type { ContactMethod } from "./types";
+export const tokenHash = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
+export function resolveProduct(state: State, type: string, id: string) {
+  if (state.settings.maintenanceMode)
+    throw new Error("The store is temporarily closed");
+  if (type === "GAME") {
+    const game = state.games.find((g) => g.id === id);
+    if (
+      !game ||
+      !isPublicGame(game, state.settings) ||
+      !state.platforms.some((p) => p.id === game.platformId && p.isEnabled)
+    )
+      throw new Error("This game is unavailable");
+    const price = calculateGameEtbPrice(
+      game,
+      state.pricingRules,
+      state.settings,
+    );
+    return {
+      id: game.id,
+      title: game.title,
+      image: game.coverImage,
+      externalId: game.externalId,
+      platformId: game.platformId,
+      total: price.final,
+      sourceUsd: price.source,
+      sourceVbucks: null,
+      ruleId: price.ruleId,
+      mode: game.fulfillmentMode ?? state.settings.defaultFulfillmentMode,
+      instructions:
+        game.fulfillmentInstructions || state.settings.manualInstructions,
+    };
+  }
+  if (type === "FORTNITE_GIFT") {
+    const item = state.shopItems.find((i) => i.id === id);
+    if (!item || !isPublicShopItem(item, state.exclusions))
+      throw new Error("This shop item is unavailable");
+    return {
+      id: item.id,
+      title: item.name,
+      image: item.image,
+      externalId: item.externalId,
+      platformId: "epic",
+      total: calculateFortniteEtbPrice(item.vbucksAmount, state.settings),
+      sourceUsd: null,
+      sourceVbucks: item.vbucksAmount,
+      ruleId: null,
+      mode: "EPIC_GIFT" as const,
+      instructions: state.settings.giftingPolicyText,
+    };
+  }
+  if (type === "VBUCKS_SERVICE") {
+    const item = state.packages.find((i) => i.id === id && i.isVisible);
+    if (!item) throw new Error("This package is unavailable");
+    return {
+      id: item.id,
+      title: item.name,
+      image: item.image,
+      externalId: item.id,
+      platformId: "epic",
+      total: item.etbPrice,
+      sourceUsd: null,
+      sourceVbucks: item.vbucksAmount,
+      ruleId: null,
+      mode: "ACCOUNT_SERVICE" as const,
+      instructions: state.settings.vbucksInstructions,
+    };
+  }
+  throw new Error("Unknown product type");
+}
+export function createOrder(
+  state: State,
+  raw: CheckoutInput,
+  token: string,
+  now = new Date(),
+  assignedSupport?: ContactMethod | null,
+): Order {
+  const input = checkoutSchema.parse(raw);
+  const existing = state.orders.find(
+    (o) => o.idempotencyKey === input.idempotencyKey,
+  );
+  if (existing) {
+    if (existing.accessTokenHash !== tokenHash(token))
+      throw new Error("Duplicate request");
+    return existing;
+  }
+  const product = resolveProduct(state, input.orderType, input.productId),
+    settings = state.settings;
+  if (!input.acceptedPolicy)
+    throw new Error("Please confirm the fulfillment policy");
+  if (product.total <= 0) throw new Error("Product price is not configured");
+  if (
+    input.expectedTotal !== undefined &&
+    Math.abs(product.total - input.expectedTotal) > 0.005
+  )
+    throw new Error(
+      "The price changed. Refresh checkout and review the updated total.",
+    );
+  if (input.orderType !== "VBUCKS_SERVICE") {
+    for (const [field, value] of [
+      [settings.phoneField, input.phone],
+      [settings.emailField, input.email],
+    ] as const) {
+      if (field === "REQUIRED" && !value?.trim())
+        throw new Error("A required contact field is missing");
+    }
+  }
+  const region = (input.customerRegion || "ET").toUpperCase();
+  if (region !== "ET")
+    throw new Error("This service is available to Ethiopian accounts only");
+  const requirements = productRequirements(
+    state,
+    input.orderType,
+    product.id,
+    product.mode,
+  );
+  if (requirements.requireEpicUsername && !input.epicUsername)
+    throw new Error("Epic Games display name is required");
+  if (!input.identityConfirmed)
+    throw new Error("Review and confirm your gaming usernames");
+  if (
+    (product.mode === "EPIC_GIFT" ||
+      requirements.requireFriendRequest ||
+      requirements.showGiftingWarning) &&
+    !input.giftConfirmed
+  )
+    throw new Error("Confirm the gifting waiting requirement");
+  if (input.sellerAccountId || input.friendRequestSentAt)
+    throw new Error(
+      "Seller assignment and friend requests happen after order creation",
+    );
+  const linked = input.linkedIdentities ?? [],
+    seen = new Set<string>();
+  for (const identity of linked) {
+    const platform = state.identityPlatforms.find(
+      (p) => p.id === identity.platformId,
+    );
+    if (
+      !platform ||
+      platform.code === "EPIC" ||
+      !allowedIdentity(platform, requirements)
+    )
+      throw new Error("An identity platform is unavailable");
+    if (seen.has(platform.id))
+      throw new Error("Enter each linked platform once");
+    if (platform.code === "OTHER" && !identity.customPlatformName?.trim())
+      throw new Error("Enter the name of your other platform");
+    seen.add(platform.id);
+  }
+  if (
+    input.paymentMethodId &&
+    !state.paymentMethods.some(
+      (p) => p.id === input.paymentMethodId && p.isEnabled,
+    )
+  )
+    throw new Error("Payment method is unavailable");
+  const timestamp = now.toISOString(),
+    support =
+      assignedSupport === undefined
+        ? nextTelegramContact(state)
+        : assignedSupport,
+    year = new Intl.DateTimeFormat("en", {
+      timeZone: settings.timezone,
+      year: "numeric",
+    }).format(now);
+  const sequence =
+    state.orders.reduce(
+      (max, o) => Math.max(max, Number(o.orderNumber.split("-").at(-1)) || 0),
+      0,
+    ) + 1;
+  const order: Order = {
+    id: randomUUID(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    orderNumber: `${settings.orderPrefix}-${year}-${String(sequence).padStart(6, "0")}`,
+    orderType: input.orderType,
+    status: requirements.requireFriendRequest
+      ? "WAITING_FOR_CUSTOMER"
+      : "PAYMENT_PENDING",
+    platformId: product.platformId,
+    productId: product.id,
+    externalProductId: product.externalId,
+    productTitleSnapshot: product.title,
+    productImageSnapshot: product.image,
+    sourceUsdSnapshot: product.sourceUsd,
+    sourceVbucksSnapshot: product.sourceVbucks,
+    ...(input.orderType === "FORTNITE_GIFT" ? {shopSnapshotId: state.shopHealth.snapshotId ?? state.shopHealth.lastUpdated} : {}),
+    etbTotal: product.total,
+    pricingRuleIdSnapshot: product.ruleId,
+    exchangeRateSnapshot: settings.usdToEtbRate,
+    sourceCostEtbSnapshot: null,
+    epicUsername: input.epicUsername,
+    telegramUsername: input.telegramUsername,
+    supportContactId: support?.id ?? null,
+    supportTelegramUsernameSnapshot: support?.value ?? null,
+    supportContactLabelSnapshot: support?.label ?? null,
+    phone: settings.phoneField === "DISABLED" ? null : input.phone || null,
+    email: settings.emailField === "DISABLED" ? null : input.email || null,
+    customerRegion: region,
+    friendRequestSentAt: null,
+    estimatedEligibilityAt: null,
+    friendshipVerifiedAt: null,
+    paymentMethodId: input.paymentMethodId || null,
+    paymentStatus: "NOT_SUBMITTED",
+    paymentReference: null,
+    fulfillmentMode: product.mode,
+    fulfillmentStatus: requirements.requireFriendRequest
+      ? "WAITING"
+      : "NOT_READY",
+    sellerAccountId: null,
+    customerNotes: input.customerNotes ?? "",
+    adminNotes: "",
+    refundStatus: "NONE",
+    failureReason: "",
+    completedAt: null,
+    cancelledAt: null,
+    idempotencyKey: input.idempotencyKey,
+    accessTokenHash: tokenHash(token),
+  };
+  state.orders.push(order);
+  state.orderApprovals.push({
+    id: randomUUID(),
+    orderId: order.id,
+    status: "PENDING",
+    approvedAt: null,
+    expiresAt: null,
+    adminId: null,
+    note: "",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const suggested = requirements.requireFriendRequest
+    ? (state.sellerAccounts.find(
+        (a) =>
+          a.id === matchingRelationships(state, order)[0]?.sellerEpicAccountId,
+      ) ?? suggestSellerEpicAccount(state, order, now))
+    : null;
+  state.orderRequirements.push({
+    ...requirements,
+    id: randomUUID(),
+    orderId: order.id,
+    friendshipWaitHours: settings.friendshipWaitHours,
+    suggestedSellerAccountId: suggested?.id ?? null,
+    identityConfirmedAt: timestamp,
+    createdAt: timestamp,
+  });
+  const epic = state.identityPlatforms.find((p) => p.code === "EPIC");
+  if (input.epicUsername) {
+    if (!epic) throw new Error("Epic identity platform is unavailable");
+    state.gamingIdentities.push({
+      id: randomUUID(),
+      orderId: order.id,
+      platformId: epic.id,
+      platformNameSnapshot: epic.name,
+      customPlatformName: null,
+      username: input.epicUsername,
+      isPrimary: true,
+      createdAt: timestamp,
+    });
+  }
+  for (const identity of linked) {
+    const platform = state.identityPlatforms.find(
+      (p) => p.id === identity.platformId,
+    )!;
+    state.gamingIdentities.push({
+      id: randomUUID(),
+      orderId: order.id,
+      platformId: platform.id,
+      platformNameSnapshot: platform.name,
+      customPlatformName:
+        platform.code === "OTHER" ? identity.customPlatformName! : null,
+      username: identity.username,
+      isPrimary: false,
+      createdAt: timestamp,
+    });
+  }
+  if (suggested && settings.sellerAssignmentMode === "AUTO_ASSIGN")
+    assignSeller(
+      state,
+      order,
+      suggested.id,
+      null,
+      "Automatic initial assignment",
+      false,
+      now,
+    );
+  state.orderHistory.push({
+    id: randomUUID(),
+    orderId: order.id,
+    previousStatus: "",
+    newStatus: order.status,
+    adminId: "guest",
+    note: "Guest order created; price snapshot saved.",
+    createdAt: timestamp,
+  });
+  return order;
+}
+export function updateOrder(
+  state: State,
+  raw: z.infer<typeof orderActionSchema>,
+  admin: Staff,
+  now = new Date(),
+) {
+  assertPermission(admin.role, "orders");
+  const input = orderActionSchema.parse(raw);
+  const order = state.orders.find((o) => o.id === input.orderId);
+  if (!order) throw new Error("Order not found");
+  const before = structuredClone(order),
+    timestamp = now.toISOString();
+  if (
+    order.customerId &&
+    ["verify-payment", "reject-payment", "pending-payment"].includes(
+      input.action,
+    )
+  )
+    throw new Error(
+      "Use the payment verification review panel for customer account orders",
+    );
+  if (
+    order.customerId &&
+    input.action === "complete" &&
+    (!input.confirmed || !state.deliveries.some((d) => d.orderId === order.id))
+  )
+    throw new Error("Send delivery information and confirm completion first");
+  const terminal = ["CANCELLED", "REFUNDED", "COMPLETED"].includes(
+    order.status,
+  );
+  if (
+    terminal &&
+    ![
+      "note",
+      "refund",
+      "process-refund",
+      "complete-refund",
+      "reject-refund",
+    ].includes(input.action)
+  )
+    throw new Error("This order is closed. Use notes or the refund flow.");
+  const ready = () => {
+    if (order.paymentStatus !== "VERIFIED")
+      throw new Error("Verify payment before fulfillment");
+    if (
+      orderRequirements(state, order).requireFriendRequest &&
+      activeFriendship(state, order)?.status !== "VERIFIED"
+    )
+      throw new Error("Verify friendship and assign a seller first");
+    if (
+      order.refundStatus !== "NONE" &&
+      order.refundStatus !== "REJECTED" &&
+      order.refundStatus !== "PARTIAL"
+    )
+      throw new Error("Resolve the refund before fulfillment");
+  };
+  if (input.action === "approve-availability") {
+    resolveProduct(state, order.orderType, order.productId);
+    approveAvailability(state, order, admin, true, input.note ?? "", now);
+  }
+  if (input.action === "decline-availability")
+    approveAvailability(state, order, admin, false, input.note ?? "", now);
+  if (input.action === "reuse-friendship")
+    reuseFriendship(
+      state,
+      order,
+      input.relationshipId ?? "",
+      admin,
+      input.confirmed ?? false,
+      now,
+    );
+  if (input.action === "verify-payment") {
+    if (approvalFor(state, order)?.status !== "APPROVED")
+      throw new Error("Approve availability before verifying payment");
+    order.paymentStatus = "VERIFIED";
+    order.paymentReference = input.reference || order.paymentReference;
+    order.status = "PAID";
+  }
+  if (input.action === "reject-payment") {
+    order.paymentStatus = "REJECTED";
+    order.status = "PAYMENT_PENDING";
+    order.fulfillmentStatus = "NOT_READY";
+  }
+  if (input.action === "pending-payment") {
+    order.paymentStatus = "PENDING";
+    order.status = "PAYMENT_REVIEW";
+  }
+  if (input.action === "verify-friendship") {
+    verifyFriendship(state, order, now);
+    rememberFriendship(state, order, admin.id, now);
+  }
+  if (input.action === "record-friendship") {
+    let r = activeFriendship(state, order);
+    if (!r) throw new Error("Assign a seller first");
+    if (r.sentAt) {
+      if (!input.note?.trim())
+        throw new Error(
+          "Enter an admin note explaining the friendship time correction",
+        );
+      r.status = "REPLACED";
+      r.updatedAt = timestamp;
+      r = {
+        ...r,
+        id: randomUUID(),
+        status: "NOT_SENT",
+        sentAt: null,
+        estimatedEligibleAt: null,
+        verifiedAt: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      state.friendshipRequests.push(r);
+    }
+    recordFriendship(
+      state,
+      order,
+      {
+        sellerAccountId: r.sellerEpicAccountId,
+        friendshipId: r.id,
+        sentAt: input.friendRequestSentAt ?? "",
+        confirmed: true,
+      },
+      now,
+    );
+  }
+  if (input.action === "assign-seller")
+    assignSeller(
+      state,
+      order,
+      input.sellerAccountId ?? "",
+      admin.id,
+      input.note ?? "",
+      input.confirmReassignment ?? false,
+      now,
+    );
+  if (input.action === "processing") {
+    ready();
+    order.status = "PROCESSING";
+    order.fulfillmentStatus = "PROCESSING";
+  }
+  if (input.action === "complete") {
+    ready();
+    order.status = "COMPLETED";
+    order.fulfillmentStatus = "DELIVERED";
+    order.completedAt = timestamp;
+    if (order.fulfillmentMode === "EPIC_GIFT")
+      state.giftFulfillments.push({
+        id: randomUUID(),
+        orderId: order.id,
+        sellerAccountId: order.sellerAccountId!,
+        giftedAt: timestamp,
+        fulfillmentType: order.fulfillmentMode,
+      });
+  }
+  if (input.action === "cancel") {
+    if (order.paymentStatus === "PENDING")
+      throw new Error(
+        "Review the submitted payment before cancelling this order",
+      );
+    order.status =
+      order.paymentStatus === "VERIFIED" ? "REFUND_REQUIRED" : "CANCELLED";
+    order.cancelledAt = timestamp;
+  }
+  if (input.action === "fail") {
+    if (
+      ![
+        "REGIONAL_RESTRICTION",
+        "RECIPIENT_OWNS_ITEM",
+        "PRODUCT_UNAVAILABLE",
+        "FRIENDSHIP_NOT_ELIGIBLE",
+        "SELLER_LIMIT",
+        "PAYMENT_PROBLEM",
+        "OTHER",
+      ].includes(input.reason ?? "")
+    )
+      throw new Error("Select a valid failure reason");
+    order.failureReason = input.reason!;
+    order.fulfillmentStatus = "FAILED";
+    order.status =
+      order.paymentStatus === "VERIFIED" ? "REFUND_REQUIRED" : "FAILED";
+  }
+  if (input.action === "status") {
+    if (
+      ![
+        "NEW",
+        "WAITING_FOR_CUSTOMER",
+        "WAITING_FOR_FRIENDSHIP",
+        "READY_FOR_VERIFICATION",
+        "PAYMENT_PENDING",
+        "PAYMENT_REVIEW",
+        "QUEUED",
+      ].includes(input.status ?? "")
+    )
+      throw new Error(
+        "Use the dedicated payment, fulfillment, or refund action",
+      );
+    if (input.status === "QUEUED") ready();
+    order.status = input.status as Order["status"];
+  }
+  if (input.action === "note") order.adminNotes = input.note ?? "";
+  if (input.action === "refund") {
+    if (!["VERIFIED", "REFUNDED"].includes(order.paymentStatus))
+      throw new Error("Only verified payments can be refunded");
+    const used = state.refunds
+      .filter((r) => r.orderId === order.id && r.status !== "REJECTED")
+      .reduce((s, r) => s + r.amountEtb, 0);
+    if (!input.amount || input.amount + used > order.etbTotal)
+      throw new Error("Refund exceeds the remaining paid amount");
+    if (
+      ![
+        "REGION_RESTRICTION",
+        "PRODUCT_UNAVAILABLE",
+        "FULFILLMENT_FAILED",
+        "DUPLICATE_PAYMENT",
+        "CUSTOMER_REQUEST",
+        "OTHER",
+      ].includes(input.reason ?? "")
+    )
+      throw new Error("Choose a refund reason");
+    state.refunds.push({
+      id: randomUUID(),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      orderId: order.id,
+      amountEtb: input.amount,
+      reason: input.reason!,
+      paymentMethodId: order.paymentMethodId,
+      reference: input.reference ?? "",
+      status: "PENDING",
+      createdBy: admin.id,
+      completedAt: null,
+    });
+    order.refundStatus = "PENDING";
+    order.status = "REFUND_REQUIRED";
+  }
+  if (
+    ["process-refund", "complete-refund", "reject-refund"].includes(
+      input.action,
+    )
+  ) {
+    const refund = state.refunds.find(
+      (r) => r.id === input.refundId && r.orderId === order.id,
+    );
+    if (!refund || ["COMPLETED", "REJECTED"].includes(refund.status))
+      throw new Error("Refund is not actionable");
+    if (input.action === "complete-refund" && !input.reference?.trim())
+      throw new Error("Record the manual refund transfer reference");
+    refund.status =
+      input.action === "process-refund"
+        ? "PROCESSING"
+        : input.action === "complete-refund"
+          ? "COMPLETED"
+          : "REJECTED";
+    refund.updatedAt = timestamp;
+    refund.reference = input.reference ?? refund.reference;
+    refund.completedAt = refund.status === "COMPLETED" ? timestamp : null;
+    order.refundStatus = refund.status;
+    const refunded = state.refunds
+      .filter((r) => r.orderId === order.id && r.status === "COMPLETED")
+      .reduce((s, r) => s + r.amountEtb, 0);
+    const outstanding = state.refunds.filter(
+      (r) =>
+        r.orderId === order.id && ["PENDING", "PROCESSING"].includes(r.status),
+    );
+    order.refundStatus = outstanding.some((r) => r.status === "PROCESSING")
+      ? "PROCESSING"
+      : outstanding.length
+        ? "PENDING"
+        : refunded >= order.etbTotal
+          ? "COMPLETED"
+          : refunded > 0
+            ? "PARTIAL"
+            : "REJECTED";
+    order.status =
+      refunded >= order.etbTotal
+        ? "REFUNDED"
+        : order.refundStatus === "PROCESSING"
+          ? "REFUND_PROCESSING"
+          : outstanding.length || order.cancelledAt || order.failureReason
+            ? "REFUND_REQUIRED"
+            : order.completedAt
+              ? "COMPLETED"
+              : "PAID";
+    if (refunded >= order.etbTotal) order.paymentStatus = "REFUNDED";
+  }
+  order.updatedAt = timestamp;
+  state.orderHistory.push({
+    id: randomUUID(),
+    orderId: order.id,
+    previousStatus: before.status,
+    newStatus: order.status,
+    adminId: admin.id,
+    note: input.note || input.action,
+    createdAt: timestamp,
+  });
+  state.auditLogs.push({
+    id: randomUUID(),
+    adminId: admin.id,
+    action: input.action,
+    entityType: "orders",
+    entityId: order.id,
+    beforeJson: {
+      status: before.status,
+      paymentStatus: before.paymentStatus,
+      fulfillmentStatus: before.fulfillmentStatus,
+    },
+    afterJson: {
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      fulfillmentStatus: order.fulfillmentStatus,
+    },
+    createdAt: timestamp,
+  });
+  syncOrderConversation(state, order, before);
+  return order;
+}

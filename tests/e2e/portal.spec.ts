@@ -1,0 +1,484 @@
+import {
+  test,
+  expect,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
+import { readFileSync } from "node:fs";
+import sharp from "sharp";
+const headers = { Origin: "http://127.0.0.1:3100" };
+async function post(
+  request: APIRequestContext,
+  url: string,
+  data: unknown,
+  status = 200,
+) {
+  const r = await request.post(url, { headers, data });
+  expect(r.status(), await r.text()).toBe(status);
+  return r.json();
+}
+async function signup(page: Page) {
+  const username = `qa_${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`,
+    password = `QA-only-${crypto.randomUUID()}`;
+  await page.goto("/account/login");
+  await page
+    .getByRole("button", { name: "Create an account", exact: true })
+    .click();
+  await page.getByLabel("YeneLoot username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create account & continue" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  return { username, password };
+}
+async function adminLogin(page: Page) {
+  await page.goto("/admin/login");
+  const c = JSON.parse(
+    readFileSync(process.env.E2E_DATA_DIR + "/dev-admin.json", "utf8"),
+  );
+  await page.getByLabel("Administrator email").fill(c.email);
+  await page.getByLabel("Administrator password").fill(c.password);
+  await page.getByRole("button", { name: "Sign in to admin" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+}
+async function confirmCheckout(page: Page) {
+  await page
+    .getByLabel("Epic Games Display Name", { exact: true })
+    .fill("QA.Epic.Customer");
+  await page
+    .getByLabel("Add Another Platform")
+    .selectOption("identity-playstation");
+  await page.getByLabel("PlayStation / PSN Username").fill("QA.PlayStation");
+  await expect(page.getByLabel("Telegram username")).toHaveCount(0);
+  await page.getByRole("button", { name: "Review gaming account" }).click();
+  for (const box of await page.getByRole("checkbox").all()) await box.check();
+  await page.getByRole("button", { name: /^Buy/ }).click();
+  await expect(page).toHaveURL(/\/account\/orders\/[^/]+\/payment$/);
+  return page.url().split("/").at(-2)!;
+}
+test("V-Bucks Buy signs in and opens payment without gaming details", async ({ page }) => {
+  await page.goto("/fortnite/vbucks/package-1");
+  await expect(page.getByRole("button", { name: "Add 1,000 V-Bucks to cart" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Buy now" }).click();
+  await expect(page).toHaveURL(/\/account\/login\?next=/);
+  const username = `qa_${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`;
+  await page.getByRole("button", { name: "Create an account", exact: true }).click();
+  await page.getByLabel("YeneLoot username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(`QA-only-${crypto.randomUUID()}`);
+  await page.getByRole("button", { name: "Create account & continue" }).click();
+  await expect(page).toHaveURL(/\/account\/orders\/[^/]+\/payment$/, { timeout: 15000 });
+  await expect(page.getByRole("heading", { name: "Complete your payment" })).toBeVisible();
+  await expect(page.getByLabel("Transaction reference")).toBeVisible();
+  await expect(page.getByLabel("Epic Games Display Name")).toHaveCount(0);
+});
+test("Verify.ET payment session locks the amount and rejects forged payment state", async ({ page, browser }) => {
+  const adminContext = await browser.newContext();
+  const admin = await adminContext.newPage();
+  await adminLogin(admin);
+  const stamp = new Date().toISOString();
+  const methodId = crypto.randomUUID();
+  await post(admin.request, "/api/admin/entities", {
+    collection: "paymentMethods", action: "save", value: {
+      id: methodId, createdAt: stamp, updatedAt: stamp,
+      verificationProvider: "VERIFY_ET", verificationBank: "telebirr",
+      referenceNamespace: "TELEBIRR", verificationReceiverIdentifier: "0912345678",
+      name: "QA Verify.ET Telebirr", accountName: "QA Receiver", accountIdentifier: "0912345678",
+      instructions: "Transfer only after this payment session starts.", icon: "smartphone", isEnabled: true, sortOrder: 99,
+    },
+  });
+  await signup(page);
+  await page.goto("/fortnite/vbucks/package-1");
+  await page.getByRole("button", { name: "Buy now" }).click();
+  await expect(page).toHaveURL(/\/account\/orders\/[^/]+\/payment$/);
+  await page.getByLabel("Payment method").selectOption(methodId);
+  await expect(page.getByText("QA Receiver")).toBeVisible();
+  const endpoint = `/api/customer/orders/${page.url().split("/").at(-2)}/payment`;
+  const payment = await (await page.request.get(endpoint)).json();
+  expect(payment.paymentSession.methodId).toBe(methodId);
+  expect(payment.paymentSession.receiverIdentifier).toBe("0912345678");
+  expect(payment.paymentSession.amountEtb).toBe(payment.total);
+  expect(Date.parse(payment.paymentSession.expiresAt) - Date.parse(payment.paymentSession.startedAt)).toBe(60 * 60000);
+  expect((await (await page.request.get(`/api/conversations/${payment.conversationId}`)).json()).canWrite).toBe(false);
+  const forged = await page.request.post(endpoint, { headers, data: {
+    paymentMethodId: methodId, reference: "FAKE123", status: "AUTO_VERIFIED_AWAITING_ADMIN",
+  } });
+  expect(forged.status()).toBe(400);
+  const forgedApproval = await page.request.post(endpoint, { headers, data: {
+    action: "start", paymentMethodId: methodId, paymentStatus: "VERIFIED",
+  } });
+  expect(forgedApproval.status()).toBe(400);
+  const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  await signup(other);
+  expect((await other.request.get(endpoint)).status()).toBe(403);
+  await otherContext.close();
+  await adminContext.close();
+});
+test("customer signup, payment, private chat, admin delivery, completion and relogin history", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const credentials = await signup(page);
+  await page.goto("/games/cyberpunk-2077");
+  await expect(
+    page.getByRole("heading", { name: "About the game" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "System requirements" }),
+  ).toBeVisible();
+  await page
+    .getByRole("link", { name: "Buy now", exact: true })
+    .first()
+    .click();
+  const id = await confirmCheckout(page);
+  const paymentUrl = `/api/customer/orders/${id}/payment`;
+  let payment = await (await page.request.get(paymentUrl)).json();
+  const chatId = payment.conversationId;
+  expect(
+    (await (await page.request.get(`/api/conversations/${chatId}`)).json())
+      .canWrite,
+  ).toBe(true);
+  await page
+    .getByLabel("Transaction reference")
+    .fill(`QA-${crypto.randomUUID()}`);
+  await page.getByRole("button", { name: /Submit reference/ }).click();
+  await expect(page.getByRole("status")).toContainText(/Manual review/i);
+  payment = await (await page.request.get(paymentUrl)).json();
+  const adminContext = await browser.newContext(),
+    admin = await adminContext.newPage();
+  await adminLogin(admin);
+  await admin.goto(`/admin/orders/${id}`);
+  await expect(
+    admin.getByText("QA.PlayStation", { exact: true }),
+  ).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Approve payment", exact: true }))
+    .toBeVisible({ timeout: 10000 })
+    .catch(async (error) => {
+      await test
+        .info()
+        .attach("admin-order", {
+          body: await admin.locator("body").innerText(),
+          contentType: "text/plain",
+        });
+      throw error;
+    });
+  await admin
+    .getByLabel("Verification details or rejection reason")
+    .fill("SAFE QA simulation: no real payment");
+  await admin
+    .getByRole("checkbox", { name: /I checked the transaction/ })
+    .check();
+  await admin.getByRole("button", { name: "Approve payment" }).click();
+  await expect(
+    admin.getByText("Payment review saved", { exact: true }),
+  ).toBeVisible();
+  expect(
+    (await (await page.request.get(paymentUrl)).json()).verification.status,
+  ).toBe("VERIFIED");
+  await page.goto(`/account/chats/${chatId}`);
+  await page
+    .getByPlaceholder(
+      "Write to the team. Never share passwords or authentication codes.",
+    )
+    .fill("QA customer message");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await expect(
+    page.getByText("QA customer message", { exact: true }),
+  ).toBeVisible();
+  await admin
+    .getByRole("button", { name: "Approve availability", exact: true })
+    .click();
+  await expect(
+    admin.getByRole("button", { name: "Renew approval", exact: true }),
+  ).toBeVisible();
+  await admin.goto(`/admin/chats/${chatId}`);
+  await expect(
+    admin.getByText("QA customer message", { exact: true }),
+  ).toBeVisible();
+  await admin
+    .getByPlaceholder(
+      "Write to the team. Never share passwords or authentication codes.",
+    )
+    .fill("QA staff reply");
+  await admin
+    .getByRole("button", { name: "Send message", exact: true })
+    .click();
+  await expect(page.getByText("QA staff reply", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  // Real image normalization and private storage route, using generated test pixels only.
+  const image = await sharp({
+    create: { width: 32, height: 32, channels: 3, background: "#34cfff" },
+  })
+    .png()
+    .toBuffer();
+  const upload = await admin.request.post(
+    `/api/conversations/${chatId}/messages?staff=1`,
+    {
+      headers,
+      multipart: {
+        body: "QA delivery screenshot",
+        clientMessageId: crypto.randomUUID(),
+        image: { name: "qa.png", mimeType: "image/png", buffer: image },
+      },
+    },
+  );
+  expect(upload.status(), await upload.text()).toBe(201);
+  await admin.reload();
+  await admin.getByText("Send delivery", { exact: true }).click();
+  await admin.getByLabel("Delivery title").fill("QA delivery");
+  await admin
+    .getByLabel("Customer instructions")
+    .fill("Test only. This code cannot be redeemed.");
+  await admin.getByLabel("Private code (optional)").fill("QA-NOT-REDEEMABLE");
+  await admin
+    .getByLabel("Delivery image (optional)")
+    .selectOption({ index: 1 });
+  await admin
+    .getByRole("button", { name: "Send delivery to customer" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Reveal delivery code" }),
+  ).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "Reveal delivery code" }).click();
+  await expect(
+    page.getByText("QA-NOT-REDEEMABLE", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "I received this delivery" }).click();
+  await admin.goto(`/admin/orders/${id}`);
+  await admin
+    .getByText("More actions, refunds and notes", { exact: true })
+    .click();
+  await admin
+    .getByRole("combobox", { name: "Action", exact: true })
+    .selectOption("complete");
+  await admin
+    .getByRole("checkbox", { name: /I have sent the delivery/ })
+    .check();
+  await admin.getByRole("button", { name: "Apply action" }).click();
+  await expect(
+    admin.getByText("Completed", { exact: true }).first(),
+  ).toBeVisible();
+  await post(page.request, "/api/customer/auth", { action: "logout" });
+  await page.goto("/account/login");
+  await page.getByLabel("YeneLoot username").fill(credentials.username);
+  await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Sign in & continue" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  await page.goto("/account/orders");
+  await expect(page.getByText("Cyberpunk 2077", { exact: true })).toBeVisible();
+  await page.goto(`/account/chats/${chatId}`);
+  await expect(
+    page.getByText("QA customer message", { exact: true }),
+  ).toBeVisible();
+  const chat = await (
+    await page.request.get(`/api/conversations/${chatId}`)
+  ).json();
+  expect(chat.order.status).toBe("COMPLETED");
+  expect(chat.order.paymentStatus).toBe("VERIFIED");
+  expect(chat.canWrite).toBe(false);
+  expect(JSON.stringify(chat)).not.toContain("QA-NOT-REDEEMABLE");
+  // Cross-customer isolation, including the actual stored image and encrypted code.
+  const otherContext = await browser.newContext(),
+    other = await otherContext.newPage();
+  await signup(other);
+  expect((await other.request.get(paymentUrl)).status()).toBe(403);
+  expect(
+    (await other.request.get(`/api/conversations/${chatId}`)).status(),
+  ).toBe(403);
+  const attachment = chat.messages.flatMap(
+    (m: { attachments: { url: string }[] }) => m.attachments,
+  )[0];
+  expect((await page.request.get(attachment.url)).status()).toBe(200);
+  expect((await other.request.get(attachment.url)).status()).toBe(403);
+  await otherContext.close();
+  await adminContext.close();
+});
+
+test("fake and reused references never unlock delivery; customer cannot elevate privileges", async ({
+  page,
+  browser,
+}) => {
+  await signup(page);
+  const input = {
+    orderType: "GAME",
+    productId: "game-1",
+    epicUsername: "QA.Fraud",
+    telegramUsername: "",
+    acceptedPolicy: true,
+    identityConfirmed: true,
+    giftConfirmed: true,
+  };
+  const order = await post(
+    page.request,
+    "/api/orders",
+    { ...input, idempotencyKey: crypto.randomUUID() },
+    201,
+  );
+  const payment = await post(
+    page.request,
+    `/api/customer/orders/${order.id}/payment`,
+    {
+      paymentMethodId: "payment-telebirr",
+      reference: `FAKE-${crypto.randomUUID()}`,
+    },
+  );
+  expect(payment.verification.status).toBe("MANUAL_REVIEW");
+  const chatId = payment.conversationId;
+  expect(
+    (await (await page.request.get(`/api/conversations/${chatId}`)).json())
+      .canWrite,
+  ).toBe(true);
+  for (const data of [
+    {
+      action: "review-payment",
+      verificationId: payment.verification.id,
+      approved: true,
+      confirmed: true,
+      note: "forged",
+    },
+    { action: "unlock", conversationId: chatId, note: "forged" },
+    {
+      action: "delivery",
+      conversationId: chatId,
+      title: "forged",
+      instructions: "forged",
+      deliveryType: "GAME_CODE",
+      clientMessageId: crypto.randomUUID(),
+    },
+  ])
+    await post(page.request, "/api/admin/portal", data, 401);
+  await post(
+    page.request,
+    "/api/orders",
+    { ...input, idempotencyKey: crypto.randomUUID(), etbTotal: 1 },
+    400,
+  );
+  expect(
+    (await page.request.delete(`/api/conversations/${chatId}`)).status(),
+  ).toBe(405);
+  const message = await page.request.post(
+    `/api/conversations/${chatId}/messages`,
+    {
+      headers,
+      multipart: { body: "bypass", clientMessageId: crypto.randomUUID() },
+    },
+  );
+  expect(message.ok()).toBe(true);
+  const adminContext = await browser.newContext(),
+    admin = await adminContext.newPage();
+  await adminLogin(admin);
+  await admin.goto(`/admin/orders/${order.id}`);
+  await admin
+    .getByLabel("Verification details or rejection reason")
+    .fill("QA reference not present in receiving account");
+  await admin
+    .getByRole("checkbox", { name: /I checked the transaction/ })
+    .check();
+  await admin.getByRole("button", { name: "Reject payment" }).click();
+  await expect(
+    admin.getByText("Payment review saved", { exact: true }),
+  ).toBeVisible();
+  expect(
+    (
+      await (
+        await page.request.get(`/api/customer/orders/${order.id}/payment`)
+      ).json()
+    ).verification.status,
+  ).toBe("REJECTED");
+  const second = await post(
+    page.request,
+    "/api/orders",
+    { ...input, idempotencyKey: crypto.randomUUID() },
+    201,
+  );
+  const duplicate = await page.request.post(
+    `/api/customer/orders/${second.id}/payment`,
+    {
+      headers,
+      data: {
+        paymentMethodId: "payment-telebirr",
+        reference: payment.verification.reference,
+      },
+    },
+  );
+  const result = await duplicate.json();
+  expect(
+    !duplicate.ok() || result.verification.status === "DUPLICATE_REFERENCE",
+  ).toBe(true);
+  await post(
+    admin.request,
+    "/api/admin/orders",
+    { orderId: order.id, action: "complete", confirmed: true },
+    400,
+  );
+  await adminContext.close();
+});
+
+test("Fortnite gift and direct V-Bucks purchase use responsive account payment", async ({
+  page,
+}) => {
+  await signup(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/checkout/FORTNITE_GIFT/v2%3A%2Fmock-shop-1");
+  await confirmCheckout(page);
+  await page.goto("/checkout/VBUCKS_SERVICE/package-1");
+  await expect(page).toHaveURL(/\/fortnite\/vbucks\/package-1$/);
+  await page.getByRole("button", { name: "Buy now" }).click();
+  await expect(page).toHaveURL(/\/account\/orders\/[^/]+\/payment$/);
+  for (const route of ["/account/orders", "/account/chats"]) {
+    await page.goto(route);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+      route,
+    ).toBe(true);
+  }
+  for (const route of [
+    "/account",
+    "/account/orders",
+    "/account/chats",
+    "/account/profile",
+    "/account/support",
+  ]) {
+    expect((await page.goto(route))?.status(), route).toBe(200);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+      route,
+    ).toBe(true);
+  }
+});
+
+test("mobile cart keeps separate checkout routes and removes one item at a time", async ({
+  page,
+}) => {
+  await signup(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/games/cyberpunk-2077");
+  await page
+    .getByRole("button", { name: "Add Cyberpunk 2077 to cart", exact: true })
+    .click();
+  await page.goto("/fortnite");
+  await page
+    .getByRole("button", { name: "Add Champion Kuno to cart", exact: true })
+    .click();
+  await page.goto("/cart");
+  await expect(page.locator(".cart-item")).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator(".cart-item")).toHaveCount(2);
+  const game = page.locator(".cart-item").filter({ hasText: "Cyberpunk 2077" });
+  const gift = page.locator(".cart-item").filter({ hasText: "Champion Kuno" });
+  await expect(game.getByRole("link", { name: /Buy Cyberpunk 2077 now/ })).toHaveAttribute("href", /^\/checkout\/GAME\//);
+  await expect(gift.getByRole("link", { name: /Buy Champion Kuno now/ })).toHaveAttribute("href", /^\/checkout\/FORTNITE_GIFT\//);
+  await gift.getByRole("link", { name: /Buy Champion Kuno now/ }).click();
+  await expect(page).toHaveURL(/\/checkout\/FORTNITE_GIFT\//);
+  await confirmCheckout(page);
+  await page.goto("/cart");
+  await expect(gift).toHaveCount(0);
+  await expect(page.locator(".cart-item")).toHaveCount(1);
+  await game.getByRole("button", { name: "Remove Cyberpunk 2077 from cart" }).click();
+  await expect(page.locator(".cart-item")).toHaveCount(0);
+});
