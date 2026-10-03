@@ -5,6 +5,7 @@ import { createSeed } from "@/lib/seed";
 import type { Game, State } from "@/lib/types";
 import { isPublicGame, queryCatalog } from "@/lib/business";
 import { calculateGameEtbPrice, getActiveSourcePrice } from "@/lib/pricing";
+import { CATALOG_DB_PAGE } from "@/lib/catalog-paging";
 import { readState, serviceClient, supabaseConfigured } from "./repository";
 
 export const readStorefrontState = cache(async (): Promise<State> => {
@@ -94,6 +95,33 @@ export async function browseCatalog(input: URLSearchParams, state?: State) {
         sourcePrice: getActiveSourcePrice(g),
       })),
   } as ReturnType<typeof queryCatalog>;
+}
+// Returns `limit` games starting at `offset` (0-based) by stitching the fixed
+// database pages together. Each database page is cached on its own, so the first
+// paint and the follow-up request share most of their work.
+export async function browseCatalogRange(
+  input: URLSearchParams,
+  offset: number,
+  limit: number,
+  state?: State,
+) {
+  const s = state ?? (await readStorefrontState());
+  const base = catalogParams(input);
+  const first = Math.floor(offset / CATALOG_DB_PAGE) + 1;
+  const last = Math.floor((offset + limit - 1) / CATALOG_DB_PAGE) + 1;
+  const pages = await Promise.all(
+    Array.from({ length: last - first + 1 }, (_, i) => {
+      const params = new URLSearchParams(base);
+      params.set("page", String(first + i));
+      return browseCatalog(params, s);
+    }),
+  );
+  const seen = new Set<string>();
+  const items = pages
+    .flatMap((page) => page.items)
+    .filter((g) => !seen.has(g.id) && seen.add(g.id));
+  const skip = offset - (first - 1) * CATALOG_DB_PAGE;
+  return { items: items.slice(skip, skip + limit), total: pages[0].total };
 }
 export async function catalogFacets(
   state: State,

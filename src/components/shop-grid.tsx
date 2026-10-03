@@ -23,7 +23,10 @@ export function ShopGrid({
     [error, setError] = useState("");
   const mounted = useRef(false);
   const snapshot = useRef(initial.snapshotId);
+  const sentinel = useRef<HTMLDivElement>(null);
   const [retry, setRetry] = useState(0);
+  // True once a page came back with nothing new, so the sentinel stops asking.
+  const [exhausted, setExhausted] = useState(false);
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
@@ -31,6 +34,7 @@ export function ShopGrid({
     }
     const controller = new AbortController();
     const timer = setTimeout(async () => {
+      let restarted = false;
       setLoading(true);
       setError("");
       try {
@@ -47,11 +51,15 @@ export function ShopGrid({
           throw new Error("The shop could not load. Please try again.");
         const next: ShopPage = await response.json();
         if (page > 1 && snapshot.current !== next.snapshotId) {
+          // The shop rotated while the shopper was scrolling: start over.
           snapshot.current = next.snapshotId;
+          restarted = true;
+          setExhausted(false);
           setPage(1);
           return;
         }
         snapshot.current = next.snapshotId;
+        setExhausted(page > 1 && next.items.length === 0);
         setResult((old) => ({
           ...next,
           items:
@@ -63,7 +71,7 @@ export function ShopGrid({
         if (!controller.signal.aborted)
           setError(e instanceof Error ? e.message : "Shop unavailable");
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted && !restarted) setLoading(false);
       }
     }, 250);
     return () => {
@@ -71,6 +79,32 @@ export function ShopGrid({
       controller.abort();
     };
   }, [query, categoryFilter, page, retry]);
+  const remaining = result.items.length < result.total;
+  // Load the next page as the end of the shop nears the screen, until the whole
+  // item shop is showing. The observer is recreated after each page so a tall
+  // screen keeps filling.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !remaining || loading || error || exhausted) return;
+    const next = () => {
+      setLoading(true);
+      setPage((n) => n + 1);
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      next();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) next();
+      },
+      // The huge top margin counts "already scrolled past" as in view, so a fast
+      // fling to the bottom still loads the rest.
+      { rootMargin: "100000px 0px 1400px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [remaining, loading, error, exhausted, result.items.length]);
   const ready = useHydrated();
   const categories = [
     "Outfits",
@@ -193,20 +227,7 @@ export function ShopGrid({
           </section>
         );
       })}
-      {visible.length < result.total && (
-        <div className="load-more-shop">
-          <p>
-            Showing {visible.length} of {result.total} items
-          </p>
-          <button
-            className="button button-outline"
-            disabled={loading || Boolean(error)}
-            onClick={() => {setLoading(true);setPage((n) => n + 1);}}
-          >
-            Show more items
-          </button>
-        </div>
-      )}
+      <div ref={sentinel} className="shop-sentinel" aria-hidden="true" />
       {error && (
         <p role="alert" className="notice">
           {error}{" "}
@@ -215,7 +236,11 @@ export function ShopGrid({
           </button>
         </p>
       )}
-      {loading && <p role="status">Loading items…</p>}
+      {loading && (
+        <p role="status" className="shop-loading">
+          {page > 1 ? "Loading more items…" : "Loading items…"}
+        </p>
+      )}
       {!result.total && !error && (
         <div className="empty-state">
           <h2>No matching items</h2>

@@ -1,8 +1,7 @@
-import { AddToCart, CartLink } from "./cart";
+import { CartLink } from "./cart";
 import Link from "next/link";
 import Image from "@/components/asset-image";
 import {
-  ArrowUpRight,
   Gamepad2,
   ShieldCheck,
   Wallet,
@@ -11,8 +10,8 @@ import {
   CircleUserRound,
 } from "lucide-react";
 import type { Game, State } from "@/lib/types";
-import { calculateGameEtbPrice, getActiveSourcePrice, originalGameEtbPrice } from "@/lib/pricing";
-import { etb } from "@/lib/utils";
+import { gameCardData } from "@/lib/game-card";
+import { GameCardView, ProductArt } from "./game-card-view";
 import { HeaderSearch } from "./store-client";
 export function Brand({
   name = "YeneLoot",
@@ -64,35 +63,7 @@ export function Header({ state }: { state: State; demo: boolean }) {
     </header>
   );
 }
-export function ProductArt({
-  src,
-  title,
-  hero = false,
-}: {
-  src: string;
-  title: string;
-  hero?: boolean;
-}) {
-  return src ? (
-    <Image
-      src={src}
-      alt={title}
-      fill
-      sizes={
-        hero
-          ? "(max-width: 800px) 100vw, 75vw"
-          : "(max-width: 600px) 50vw, (max-width: 1000px) 33vw, 18vw"
-      }
-      className="product-image"
-      preload={hero}
-    />
-  ) : (
-    <div className="art-fallback">
-      <Gamepad2 size={42} />
-      <span>{title}</span>
-    </div>
-  );
-}
+export { ProductArt };
 export function GameCard({
   game,
   state,
@@ -101,50 +72,7 @@ export function GameCard({
   state: Pick<State, "settings" | "pricingRules"> &
     Partial<Pick<State, "platforms">>;
 }) {
-  const price = calculateGameEtbPrice(game, state.pricingRules, state.settings);
-  const source = getActiveSourcePrice(game);
-  const discount = Math.round((1 - source / game.originalUsdPrice) * 100);
-  const originalEtb = originalGameEtbPrice(game, state.pricingRules, state.settings);
-  return (
-    <article className="game-card">
-      <Link prefetch={false} href={`/games/${game.slug}`} className="game-card-link">
-        <div className="game-cover">
-          <ProductArt src={game.cardImage || game.coverImage} title={game.title} />
-          <span className="card-open">
-            <ArrowUpRight size={18} />
-          </span>
-        </div>
-        <div className="game-card-meta">
-          GAME{" "}
-          <span>
-            {state.platforms?.find((p) => p.id === game.platformId)?.name ?? ""}
-          </span>
-        </div>
-        <h3>{game.title}</h3>
-        <div className="price-row">
-          {discount > 0 && <span className="discount">−{discount}%</span>}
-          <div>
-            {originalEtb !== null && (
-              <span className="source-price">
-                {etb(originalEtb)}
-              </span>
-            )}
-            <strong>{etb(price.final)}</strong>
-          </div>
-        </div>
-      </Link>
-      <AddToCart
-        compact
-        product={{
-          type: "GAME",
-          productId: game.id,
-          title: game.title,
-          image: game.coverImage,
-          estimate: price.final,
-        }}
-      />
-    </article>
-  );
+  return <GameCardView card={gameCardData(game, state)} />;
 }
 export function SectionHeading({
   eyebrow,

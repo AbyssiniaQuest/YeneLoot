@@ -67,6 +67,75 @@ export const DISCOVERY_RANKED_TITLES = [
   "Cities Skylines",
 ] as const;
 
+// A second, deeper bench of popular paid games. The home page uses it to fill
+// its long "player favorites" shelf once the first list is used up.
+export const DISCOVERY_MORE_TITLES = [
+  "Marvel's Spider-Man 2",
+  "Ghost of Tsushima",
+  "Horizon Forbidden West",
+  "Death Stranding",
+  "Fallout 4",
+  "The Elder Scrolls V Skyrim",
+  "Doom Eternal",
+  "Dead Space",
+  "Silent Hill 2",
+  "Resident Evil Requiem",
+  "Final Fantasy XVI",
+  "Stellar Blade",
+  "Lies of P",
+  "Detroit Become Human",
+  "Days Gone",
+  "Horizon Zero Dawn",
+  "Batman Arkham Knight",
+  "Borderlands 3",
+  "Mass Effect Legendary Edition",
+  "Dragon Age The Veilguard",
+  "Star Wars Outlaws",
+  "Avatar Frontiers of Pandora",
+  "Warhammer 40,000 Space Marine 2",
+  "Hi-Fi Rush",
+  "Red Dead Redemption",
+  "Marvel's Spider-Man Miles Morales",
+  "Need for Speed Unbound",
+  "Madden NFL 26",
+  "Dave the Diver",
+  "Farming Simulator 25",
+  "Ready or Not",
+  "Returnal",
+  "Ratchet Clank Rift Apart",
+  "Until Dawn",
+  "Alan Wake Remastered",
+  "Star Wars Battlefront II",
+  "Dying Light The Beast",
+  "Ghostwire Tokyo",
+  "Sniper Elite 5",
+  "Shadow of the Tomb Raider",
+  "Rise of the Tomb Raider",
+  "Batman Arkham City",
+  "Lords of the Fallen",
+  "Prince of Persia The Lost Crown",
+  "Ghost Recon Breakpoint",
+  "Assassin's Creed Black Flag",
+  "Mafia Definitive Edition",
+  "Total War Warhammer III",
+  "Satisfactory",
+  "Lego Star Wars The Skywalker Saga",
+  "A Way Out",
+  "Overcooked 2",
+  "Jurassic World Evolution 2",
+  "Saints Row",
+  "Gotham Knights",
+  "Suicide Squad Kill the Justice League",
+  "Need for Speed Heat",
+  "Burnout Paradise Remastered",
+  "The Outlast Trials",
+  "Anno 1800",
+  "Dishonored 2",
+  "Crysis Remastered",
+  "Stray",
+  "Dredge",
+] as const;
+
 export type DiscoverySections = {
   hero: Game[];
   deals: Game[];
@@ -77,7 +146,10 @@ const titleKey = (title: string) =>
   title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 // The SQLite demo uses the same selection rules as the indexed Supabase RPC.
-export function selectDiscoverySections(state: State): DiscoverySections {
+export function selectDiscoverySections(
+  state: State,
+  titles: readonly string[] = DISCOVERY_RANKED_TITLES,
+): DiscoverySections {
   const enabled = new Set(state.platforms.filter((p) => p.isEnabled).map((p) => p.id));
   const eligible = state.games.filter((game) =>
     enabled.has(game.platformId) &&
@@ -86,7 +158,7 @@ export function selectDiscoverySections(state: State): DiscoverySections {
   );
   const ranked: Game[] = [];
   const used = new Set<string>();
-  for (const title of DISCOVERY_RANKED_TITLES) {
+  for (const title of titles) {
     const key = titleKey(title);
     const perProvider = new Map<string, Game>();
     for (const game of eligible) {
@@ -113,4 +185,26 @@ export function selectDiscoverySections(state: State): DiscoverySections {
     .sort((a, b) => Number(usedFirst.has(a.id)) - Number(usedFirst.has(b.id)))
     .slice(0, 6);
   return { hero, deals, favorites };
+}
+
+// Home-page helpers: merge several game lists without repeating a listing, and
+// keep whole rows only so the six-column desktop grid never ends on a ragged
+// line. Separate provider offers of one title stay separate, as in the hero.
+export function uniqueGames(lists: Game[][], skip: Iterable<Game> = []): Game[] {
+  const seen = new Set<string>();
+  for (const g of skip) seen.add(g.id);
+  const out: Game[] = [];
+  for (const g of lists.flat()) {
+    if (seen.has(g.id)) continue;
+    seen.add(g.id);
+    out.push(g);
+  }
+  return out;
+}
+
+export function wholeRows<T>(list: T[], max: number, perRow = 6): T[] {
+  const capped = list.slice(0, max);
+  return capped.length < perRow
+    ? capped
+    : capped.slice(0, capped.length - (capped.length % perRow));
 }

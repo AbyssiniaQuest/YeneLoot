@@ -1,11 +1,15 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Search, SlidersHorizontal, Gamepad2 } from "lucide-react";
 import {
   readStorefrontState,
-  browseCatalog,
+  browseCatalogRange,
   catalogFacets,
+  catalogParams,
 } from "@/server/catalog";
-import { GameCard } from "@/components/store";
+import { gameCardData } from "@/lib/game-card";
+import { CATALOG_FIRST_PAINT, CATALOG_PAGE_SIZE } from "@/lib/catalog-paging";
+import { CatalogGrid } from "@/components/catalog-grid";
 export default async function Games({
   searchParams,
 }: {
@@ -18,15 +22,22 @@ export default async function Games({
       ),
     );
   const state = await readStorefrontState();
+  const page = Number(catalogParams(params).get("page"));
+  const offset = (page - 1) * CATALOG_PAGE_SIZE;
   const [result, facets] = await Promise.all([
-    browseCatalog(params, state),
+    browseCatalogRange(params, offset, CATALOG_FIRST_PAINT, state),
     catalogFacets(state),
   ]);
-  const pageLink = (page: number) => {
+  const pages = Math.max(1, Math.ceil(result.total / CATALOG_PAGE_SIZE));
+  const pageLink = (target: number) => {
     const p = new URLSearchParams(params);
-    p.set("page", String(page));
+    p.set("page", String(target));
     return `/games?${p}`;
   };
+  if (result.total && !result.items.length && page > pages)
+    redirect(pageLink(pages));
+  const filters = new URLSearchParams(params);
+  filters.delete("page");
   return (
     <>
       <div className="route-heading">
@@ -125,27 +136,29 @@ export default async function Games({
       </div>
       {result.total ? (
         <>
-          <div className="game-grid">
-            {result.items.map((g) => (
-              <GameCard game={g} state={state} key={g.id} />
-            ))}
-          </div>
+          <CatalogGrid
+            key={`${page}:${filters}`}
+            initial={result.items.map((g) => gameCardData(g, state))}
+            count={Math.min(CATALOG_PAGE_SIZE, result.total - offset)}
+            offset={offset}
+            query={filters.toString()}
+          />
           <nav className="pagination" aria-label="Catalog pages">
-            {result.page > 1 && (
+            {page > 1 && (
               <Link prefetch={false}
                 className="button button-outline"
-                href={pageLink(result.page - 1)}
+                href={pageLink(page - 1)}
               >
                 Previous
               </Link>
             )}
             <span>
-              Page {result.page} of {result.pages}
+              Page {page} of {pages}
             </span>
-            {result.page < result.pages && (
+            {page < pages && (
               <Link prefetch={false}
                 className="button button-outline"
-                href={pageLink(result.page + 1)}
+                href={pageLink(page + 1)}
               >
                 Next
               </Link>
