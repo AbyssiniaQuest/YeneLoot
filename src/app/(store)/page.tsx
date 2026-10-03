@@ -4,7 +4,7 @@ import Image from "@/components/asset-image";
 import { ArrowUpRight, ArrowRight, Zap } from "lucide-react";
 import { readStorefrontState as readState } from "@/server/catalog";
 import { discoveryProducts } from "@/server/discovery";
-import { bigDeals, homeShelves } from "@/server/home-feed";
+import { bigDeals, catalogTotal, homeShelves } from "@/server/home-feed";
 import { uniqueGames, wholeRows } from "@/lib/discovery";
 import type { Game, State } from "@/lib/types";
 import { calculateGameEtbPrice, getActiveSourcePrice, originalGameEtbPrice } from "@/lib/pricing";
@@ -52,8 +52,28 @@ function ShelvesSkeleton() {
 }
 // Everything below the first screen streams in after the hero and deals so the
 // top of the page is never held up by the longer shelves.
+function BrowseBanner({ total }: { total: number }) {
+  return (
+    <section className="browse-banner">
+      <div>
+        <h2>
+          {total > 0
+            ? `Explore all ${total.toLocaleString("en-US")} games`
+            : "Explore the whole collection"}
+        </h2>
+        <p>Filter by genre, platform and price. Every price is in birr.</p>
+      </div>
+      <Link prefetch={false} href="/games" className="button button-primary">
+        Browse all games <ArrowRight size={18} />
+      </Link>
+    </section>
+  );
+}
+async function BrowseBannerWithTotal({ state }: { state: State }) {
+  return <BrowseBanner total={await catalogTotal(state)} />;
+}
 async function HomeShelves({ state, used }: { state: State; used: Game[] }) {
-  const { favorites, shelves, total } = await homeShelves(state, used);
+  const { favorites, shelves } = await homeShelves(state, used);
   return (
     <>
       {favorites.length > 0 && (
@@ -77,19 +97,6 @@ async function HomeShelves({ state, used }: { state: State; used: Game[] }) {
           <GameRow games={shelf.games} state={state} carousel />
         </section>
       ))}
-      <section className="browse-banner">
-        <div>
-          <h2>
-            {total > 0
-              ? `Explore all ${total.toLocaleString("en-US")} games`
-              : "Explore the whole collection"}
-          </h2>
-          <p>Filter by genre, platform and price. Every price is in birr.</p>
-        </div>
-        <Link prefetch={false} href="/games" className="button button-primary">
-          Browse all games <ArrowRight size={18} />
-        </Link>
-      </section>
     </>
   );
 }
@@ -195,6 +202,9 @@ export default async function Home() {
       </section>
       <Suspense fallback={<ShelvesSkeleton />}>
         <HomeShelves state={state} used={[...hero, ...deals]} />
+      </Suspense>
+      <Suspense fallback={<BrowseBanner total={0} />}>
+        <BrowseBannerWithTotal state={state} />
       </Suspense>
       <section className="proof-teaser">
         <div>

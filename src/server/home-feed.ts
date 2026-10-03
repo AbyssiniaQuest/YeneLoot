@@ -2,6 +2,7 @@ import "server-only";
 import type { Game, State } from "@/lib/types";
 import { uniqueGames, wholeRows } from "@/lib/discovery";
 import { browseCatalog } from "./catalog";
+import { publicRead } from "./public-cache";
 import { moreDiscoveryProducts } from "./discovery";
 
 export const HOME_GENRE_SHELVES = [
@@ -35,16 +36,22 @@ async function feed(
 export const bigDeals = (state: State, page = 1) =>
   feed(state, { discount: "true", sort: "discount", min: "1000" }, page);
 
+// How many games the store lists. It only feeds a headline, so it is cached for
+// ten minutes and a failed lookup just falls back to generic wording.
+export const catalogTotal = (state: State): Promise<number> =>
+  publicRead(
+    "home:catalog-total",
+    async () => (await browseCatalog(new URLSearchParams(), state)).total,
+    600000,
+  ).catch(() => 0);
+
 export async function homeShelves(state: State, used: Game[]) {
-  const [more, total, spare, ...genres] = await Promise.all([
+  const [more, spare, ...genres] = await Promise.all([
     moreDiscoveryProducts(state).catch(() => ({
       hero: none,
       deals: none,
       favorites: none,
     })),
-    browseCatalog(new URLSearchParams(), state)
-      .then((r) => r.total)
-      .catch(() => 0),
     bigDeals(state, 2),
     ...HOME_GENRE_SHELVES.map((s) =>
       feed(state, {
@@ -66,5 +73,5 @@ export async function homeShelves(state: State, used: Game[]) {
     taken.push(...games);
     return { ...shelf, games };
   }).filter((shelf) => shelf.games.length >= 6);
-  return { favorites, shelves, total };
+  return { favorites, shelves };
 }

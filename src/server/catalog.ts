@@ -76,6 +76,7 @@ export async function browseCatalog(input: URLSearchParams, state?: State) {
       if (result.error) throw new Error("Catalog database unavailable");
       return result;
     },
+    60000,
   );
 
   return {
