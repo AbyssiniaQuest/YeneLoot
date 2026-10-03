@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 import { adminPost } from "./admin-forms";
 export function BulkCatalogForm({ children }: { children: React.ReactNode }) {
   const router = useRouter(),
@@ -61,7 +62,15 @@ export function BulkCatalogForm({ children }: { children: React.ReactNode }) {
             ))}
           </select>
         </label>
-        <button className="button button-outline" disabled={busy} type="submit">
+        <button
+          className="button button-outline"
+          disabled={busy}
+          aria-busy={busy || undefined}
+          type="submit"
+        >
+          {busy && (
+            <Loader2 size={16} className="button-spinner" aria-hidden="true" />
+          )}
           Apply to selected
         </button>
       </div>

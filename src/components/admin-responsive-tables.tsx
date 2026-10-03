@@ -9,6 +9,8 @@ export function AdminResponsiveTables() {
     if (!root) return;
     const label = () => {
       for (const table of root.querySelectorAll("table")) {
+        // Tables with their own card layout opt out of the generic one.
+        if (table.hasAttribute("data-custom-cards")) continue;
         const headings = [...table.querySelectorAll("thead th")].map(
           (h) => h.textContent?.trim() || "",
         );

@@ -41,14 +41,14 @@ export function ApprovalActions({
     <div className="form-stack">
       <div className="button-row">
         <Button
-          disabled={busy}
+          loading={busy} disabled={busy}
           onClick={() => act("approve-availability")}
         >
           {currentApproved ? "Renew approval" : "Approve availability"}
         </Button>
         <Button
           variant="outline"
-          disabled={busy || paid}
+          loading={busy} disabled={busy || paid}
           onClick={() => setShowDecline((value) => !value)}
         >
           Mark unavailable
@@ -66,7 +66,7 @@ export function ApprovalActions({
               required
             />
           </label>
-          <Button variant="destructive" disabled={busy || !note.trim()} onClick={() => act("decline-availability")}>
+          <Button variant="destructive" loading={busy} disabled={busy || !note.trim()} onClick={() => act("decline-availability")}>
             Confirm unavailable
           </Button>
         </div>
@@ -111,7 +111,7 @@ export function ReturningFriendshipActions({
           </label>
           <Button
             variant="outline"
-            disabled={busy || !confirmed}
+            loading={busy} disabled={busy || !confirmed}
             onClick={async () => {
               setBusy(true);
               try {
@@ -174,7 +174,7 @@ export function RevokeFriendship({ id }: { id: string }) {
         </label>
         <Button
           variant="destructive"
-          disabled={busy || !confirmed || !reason.trim()}
+          loading={busy} disabled={busy || !confirmed || !reason.trim()}
           onClick={async () => {
             setBusy(true);
             try {

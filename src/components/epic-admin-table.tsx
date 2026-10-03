@@ -1406,7 +1406,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
 
       {/* Executive Compact Table */}
       <div className="epic-table-wrapper">
-        <table className="epic-table">
+        <table className="epic-table" data-custom-cards>
           <thead>
             <tr>
               <th style={{ width: "24%" }}>Epic Account</th>

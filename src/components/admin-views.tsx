@@ -492,12 +492,14 @@ export function CatalogAdmin({
                 return (
                   <tr key={g.id}>
                     <td>
-                      <input
-                        type="checkbox"
-                        name="selected"
-                        value={g.id}
-                        aria-label={`Select ${g.title}`}
-                      />
+                      <label className="select-hit">
+                        <input
+                          type="checkbox"
+                          name="selected"
+                          value={g.id}
+                          aria-label={`Select ${g.title}`}
+                        />
+                      </label>
                     </td>
                     <td>
                       <strong>{g.title}</strong>

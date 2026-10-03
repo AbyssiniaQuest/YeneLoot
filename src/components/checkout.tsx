@@ -289,9 +289,11 @@ export function CheckoutForm({
                     "Fortnite Item Shop gifts can be received on accounts of any region. We confirm friendship and gifting eligibility manually. Your order and delivery conversation stay in your YeneLoot account.",
                 )}
           </p>
-          <Button type="submit">
-            Review gaming account <ArrowRight size={18} />
-          </Button>
+          <div className="sticky-cta-bar">
+            <Button type="submit" className="checkout-submit">
+              Review gaming account <ArrowRight size={18} />
+            </Button>
+          </div>
         </form>
       ) : (
         <section className="panel form-stack">
@@ -384,19 +386,22 @@ export function CheckoutForm({
               </span>
             </label>
           )}
-          <Button
-            className="checkout-submit"
-            onClick={create}
-            disabled={
-              busy ||
-              !identityConfirmed ||
-              (needsRegionConfirmation && !accepted) ||
-              (gift && !giftConfirmed && friendshipStatus !== "ELIGIBLE")
-            }
-          >
-            {busy ? "Saving your order…" : "Buy · " + etb(product.total)}
-            <ArrowRight size={18} />
-          </Button>
+          <div className="sticky-cta-bar">
+            <Button
+              className="checkout-submit"
+              onClick={create}
+              loading={busy}
+              disabled={
+                busy ||
+                !identityConfirmed ||
+                (needsRegionConfirmation && !accepted) ||
+                (gift && !giftConfirmed && friendshipStatus !== "ELIGIBLE")
+              }
+            >
+              {busy ? "Saving your order…" : "Buy · " + etb(product.total)}
+              <ArrowRight size={18} />
+            </Button>
+          </div>
         </section>
       )}
       {error && (
@@ -474,9 +479,16 @@ export function PaymentReferenceForm({
           placeholder="Your payment transaction reference"
         />
       </label>
-      <Button type="submit" disabled={busy || methods.length === 0}>
-        Submit for manual review
-      </Button>
+      <div className="sticky-cta-bar">
+        <Button
+          type="submit"
+          className="checkout-submit"
+          loading={busy}
+          disabled={busy || methods.length === 0}
+        >
+          Submit for manual review
+        </Button>
+      </div>
     </form>
   );
 }

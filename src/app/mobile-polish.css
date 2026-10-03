@@ -1,0 +1,338 @@
+/*
+ * Mobile polish layer (loaded last).
+ * Purely presentational: press feedback, touch-target sizing, safe-area aware
+ * navigation, aligned product cards, sticky checkout action and keyboard-aware
+ * chat. No selectors here change business logic or data flow.
+ */
+:root {
+  --nav-pad-bottom: max(env(safe-area-inset-bottom), 12px);
+  --mobile-nav-total: calc(58px + var(--nav-pad-bottom));
+  --mobile-nav-height: var(--mobile-nav-total);
+  --vvh: 100dvh;
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. Instant press feedback                                           */
+/* ------------------------------------------------------------------ */
+button,
+.button,
+summary,
+[role="button"],
+.mobile-bottom-nav > a,
+.mobile-bottom-nav > button,
+.admin-bottom-nav > a,
+.admin-bottom-nav > button,
+.game-card-link,
+.navigation-links a,
+.admin-mobile-nav-link,
+.copy-button,
+.epic-bot-copy-btn,
+.epic-action-btn {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    transform 75ms ease-out,
+    filter 75ms ease-out,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    opacity 150ms ease;
+}
+button:not(:disabled):active,
+.button:not(:disabled):not([aria-disabled="true"]):active,
+[role="button"]:active,
+.epic-action-btn:active,
+.copy-button:active {
+  transform: scale(0.97);
+  filter: brightness(0.9);
+}
+.game-card-link:active,
+.navigation-links a:active,
+.admin-mobile-nav-link:active {
+  transform: scale(0.985);
+  filter: brightness(0.92);
+}
+.mobile-bottom-nav > a:active > span,
+.mobile-bottom-nav > button:active > span,
+.admin-bottom-nav > a:active > span,
+.admin-bottom-nav > button:active > span {
+  transform: scale(0.88);
+}
+
+/* In-flight state: any button that is busy shows it immediately. */
+.button[aria-busy="true"],
+button[aria-busy="true"] {
+  cursor: progress;
+}
+.button-spinner {
+  flex-shrink: 0;
+  animation: spin 0.7s linear infinite;
+}
+
+/* Copy confirmation */
+.epic-bot-copy-btn.is-copied {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):active,
+  .button:active,
+  [role="button"]:active,
+  .game-card-link:active,
+  .mobile-bottom-nav > a:active > span,
+  .admin-bottom-nav > a:active > span {
+    transform: none;
+  }
+  .button-spinner {
+    animation-duration: 1.6s;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Cards: equal height, aligned prices and actions (all sizes)      */
+/* ------------------------------------------------------------------ */
+.game-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.game-card-link {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.game-card .price-row {
+  margin-top: auto;
+}
+.game-card .add-to-cart {
+  flex-shrink: 0;
+}
+.price-row strong,
+.shop-card .source-row strong {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.discount {
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1px #17220c33 inset;
+}
+.shop-card {
+  display: flex;
+  flex-direction: column;
+}
+.shop-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.shop-card .source-row {
+  margin-top: auto;
+}
+.shop-card .add-to-cart {
+  margin-top: 12px;
+}
+.badge-pop {
+  animation: badge-pop 220ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes badge-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Phones and small tablets                                         */
+/* ------------------------------------------------------------------ */
+@media (max-width: 799px) {
+  /* Bottom navigation: safe area, active pill, clear tap states */
+  .mobile-bottom-nav,
+  .admin-bottom-nav {
+    padding: 6px 10px var(--nav-pad-bottom);
+    min-height: var(--mobile-nav-total);
+  }
+  .mobile-bottom-nav > a > span,
+  .mobile-bottom-nav > button > span,
+  .admin-bottom-nav > a > span,
+  .admin-bottom-nav > button > span {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 30px;
+    border-radius: 999px;
+    transition:
+      background-color 180ms ease,
+      transform 75ms ease-out;
+  }
+  .mobile-bottom-nav [aria-current="page"] > span,
+  .admin-bottom-nav [aria-current="page"] > span {
+    background: color-mix(in srgb, var(--accent, #c8f56d) 18%, transparent);
+  }
+  .mobile-bottom-nav small,
+  .admin-bottom-nav small {
+    font-size: 11px;
+    line-height: 1.1;
+  }
+  .mobile-bottom-nav b {
+    top: -3px;
+    right: 6px;
+  }
+
+  /* Touch targets for links that were text-sized */
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .breadcrumb,
+  .text-link,
+  .table-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .breadcrumb {
+    display: flex;
+  }
+  .footer > div > a:not(.brand) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .footer > div:not(:first-child) {
+    gap: 0;
+  }
+  .footer > div > strong {
+    margin-bottom: 4px;
+  }
+
+  /* Gaming account bot cards: one-tap copy */
+  .epic-bot-copy-btn {
+    min-height: 44px;
+    min-width: 96px;
+    padding: 0 14px;
+    justify-content: center;
+    font-size: 0.85rem;
+  }
+  .epic-bot-card {
+    gap: 12px;
+  }
+
+  /* Sticky primary action while reviewing / buying */
+  .sticky-cta-bar {
+    position: sticky;
+    bottom: calc(var(--mobile-nav-total) + 8px);
+    z-index: 30;
+    margin: 0 -4px;
+    padding: 22px 4px 4px;
+    background: linear-gradient(to top, var(--bg) 62%, transparent);
+    pointer-events: none;
+  }
+  .sticky-cta-bar > * {
+    pointer-events: auto;
+    box-shadow: 0 10px 28px #000a;
+  }
+
+  /* Admin notification dropdown must stay inside the screen */
+  .portal-notifications {
+    position: static;
+  }
+  .portal-notification-list,
+  .admin-topbar .portal-notification-list {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: 68px;
+    width: auto;
+    max-height: calc(var(--vvh) - 68px - var(--mobile-nav-total) - 12px);
+  }
+  .portal-notification-list,
+  .admin-topbar .portal-notification-list {
+    background: var(--surface, #191b1e);
+    border: 1px solid var(--border, #2b2e32);
+  }
+  .portal-notification-list a,
+  .portal-notification-list button {
+    min-height: 44px;
+  }
+
+  /* Chats fit the visible viewport and survive the on-screen keyboard */
+  .telegram-chat-layout,
+  .telegram-chat-layout.layout-embedded {
+    height: min(
+      calc(var(--vvh) - 130px),
+      calc(100dvh - 130px)
+    );
+    min-height: 420px;
+    max-height: none;
+  }
+  html[data-kb-open] .mobile-bottom-nav,
+  html[data-kb-open] .admin-bottom-nav {
+    display: none;
+  }
+  html[data-kb-open] .telegram-chat-layout,
+  html[data-kb-open] .telegram-chat-layout.layout-embedded {
+    height: calc(var(--vvh) - 12px);
+    min-height: 0;
+    border-radius: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Admin cards and 44px quick actions (below 768px)                 */
+/* ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+  .admin-main .button,
+  .admin-main button.button,
+  .admin-main .button-row > button,
+  .admin-main .button-row > a {
+    min-height: 44px;
+  }
+  .admin-main .button-sm,
+  .admin-main .button-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .admin-main summary {
+    min-height: 44px;
+  }
+  .responsive-admin-table td .button-row {
+    gap: 8px;
+  }
+  .responsive-admin-table td .button-row > * {
+    min-height: 44px;
+  }
+  .select-hit {
+    margin: -8px -4px;
+  }
+  .admin-filter-pill,
+  .admin-chat-tab {
+    min-height: 44px;
+  }
+}
+.pagination > a:not(.button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-weight: 600;
+}
+.select-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}

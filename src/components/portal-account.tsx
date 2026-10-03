@@ -126,7 +126,7 @@ export function AccountAuth({
         </small>
         <Button
           variant="outline"
-          disabled={busy || cooldown > 0}
+          loading={busy} disabled={busy || cooldown > 0}
           onClick={() => void resend()}
         >
           {busy ? "Sending…" : resendLabel}
@@ -157,7 +157,7 @@ export function AccountAuth({
         type="button"
         variant="outline"
         className="portal-google"
-        disabled={busy}
+        loading={busy} disabled={busy}
         onClick={() => void submit("google")}
       >
         Continue with Google
@@ -276,7 +276,7 @@ export function AccountAuth({
           </label>
         )}
         {mode === "signup" && <small>Use at least 12 characters.</small>}
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" loading={busy} disabled={busy}>
           {busy
             ? "Please wait…"
             : mode === "signup"
@@ -298,7 +298,7 @@ export function AccountAuth({
             <Button
               type="button"
               variant="outline"
-              disabled={busy || cooldown > 0}
+              loading={busy} disabled={busy || cooldown > 0}
               onClick={() => void resend()}
             >
               {resendLabel}
@@ -338,7 +338,7 @@ export function CustomerLogout() {
   return (
     <Button
       variant="outline"
-      disabled={busy}
+      loading={busy} disabled={busy}
       onClick={async () => {
         setBusy(true);
         try {
@@ -456,7 +456,7 @@ export function ProfileForm({
           />
         </label>
       ))}
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" loading={busy} disabled={busy}>
         {busy ? "Saving…" : "Save profile"}
       </Button>
       {message && <p role="status">{message}</p>}
@@ -513,7 +513,7 @@ export function SecurityForm() {
           required
         />
       </label>
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" loading={busy} disabled={busy}>
         Update password
       </Button>
       {message && <p role="status">{message}</p>}
@@ -571,7 +571,7 @@ export function SupportForm() {
           placeholder="Include your order number if you have one."
         />
       </label>
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" loading={busy} disabled={busy}>
         {busy ? "Opening conversation…" : "Start support conversation"}
       </Button>
       {error && <p role="alert">{error}</p>}

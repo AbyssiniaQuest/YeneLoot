@@ -46,7 +46,7 @@ export function LoginForm() {
           {error}
         </p>
       )}
-      <Button disabled={busy} type="submit">
+      <Button loading={busy} disabled={busy} type="submit">
         {busy ? "Signing in…" : "Sign in to admin"}
       </Button>
     </form>

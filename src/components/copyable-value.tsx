@@ -1,6 +1,7 @@
 "use client";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
+import { copyText } from "@/lib/clipboard";
 export function CopyButton({
   value,
   epic = false,
@@ -19,12 +20,9 @@ export function CopyButton({
         epic ? `Copy Epic username ${value}` : `Copy ${label ?? value}`
       }
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
+        if (await copyText(value))
           toast.success(epic ? "Epic username copied" : "Copied");
-        } catch {
-          toast.error("Copy failed. Select and copy the text manually.");
-        }
+        else toast.error("Copy failed. Select and copy the text manually.");
       }}
     >
       <Copy size={16} />

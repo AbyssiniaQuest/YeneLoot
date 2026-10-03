@@ -22,7 +22,7 @@ export function Brand({
   logoUrl?: string;
 }) {
   return (
-    <Link prefetch={false} href="/" className="brand" aria-label={`${name} homepage`}>
+    <Link prefetch href="/" className="brand" aria-label={`${name} homepage`}>
       {logoUrl ? (
         <Image
           src={logoUrl}
@@ -46,18 +46,18 @@ export function Header({ state }: { state: State; demo: boolean }) {
     <header className="site-header">
       <Brand name={state.settings.storeName} logoUrl={state.settings.logoUrl} />
       <nav aria-label="Main navigation">
-        <Link prefetch={false} href="/">Discover</Link>
-        <Link prefetch={false} href="/games">Browse games</Link>
-        <Link prefetch={false} href="/fortnite">
+        <Link prefetch href="/">Discover</Link>
+        <Link prefetch href="/games">Browse games</Link>
+        <Link prefetch href="/fortnite">
           Fortnite <span className="nav-badge">SHOP</span>
         </Link>
-        <Link prefetch={false} href="/proof">Proof</Link>
-        <Link prefetch={false} href="/contact">Contact</Link>
+        <Link prefetch href="/proof">Proof</Link>
+        <Link prefetch href="/contact">Contact</Link>
       </nav>
       <div className="header-actions">
         <HeaderSearch />
         <CartLink />
-        <Link prefetch={false} className="portal-account-link" href="/account" aria-label="Account" title="Account">
+        <Link prefetch className="portal-account-link" href="/account" aria-label="Account" title="Account">
           <CircleUserRound size={23} aria-hidden="true" />
         </Link>
       </div>
@@ -164,7 +164,7 @@ export function SectionHeading({
         <h2>{title}</h2>
       </div>
       {href && (
-        <Link prefetch={false} href={href} className="text-link">
+        <Link prefetch href={href} className="text-link">
           {label}
           <ChevronRight size={18} />
         </Link>
@@ -215,8 +215,8 @@ export function Footer({ state }: { state: State }) {
       </div>
       <div>
         <strong>Explore</strong>
-        <Link prefetch={false} href="/games">All games</Link>
-        <Link prefetch={false} href="/fortnite">Fortnite</Link>
+        <Link prefetch href="/games">All games</Link>
+        <Link prefetch href="/fortnite">Fortnite</Link>
         <Link prefetch={false} href="/proof">Customer proof</Link>
       </div>
       <div>

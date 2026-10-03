@@ -1506,7 +1506,7 @@ img {
   min-height: 40px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .epic-table-wrapper {
     overflow: visible;
     border: 0;
@@ -1572,8 +1572,8 @@ img {
     margin-bottom: 2px;
   }
   .epic-action-btn {
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
     font-size: 0.85rem;
     border-radius: 8px;
   }

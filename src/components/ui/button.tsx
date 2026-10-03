@@ -3,6 +3,7 @@ import * as React from "react";
 import { useHydrated } from "../use-hydrated";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 const variants = cva("button", {
   variants: {
@@ -21,9 +22,11 @@ export function Button({
   variant,
   size,
   asChild = false,
+  loading = false,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
-  VariantProps<typeof variants> & { asChild?: boolean }) {
+  VariantProps<typeof variants> & { asChild?: boolean; loading?: boolean }) {
   const Comp = asChild ? Slot : "button";
   const ready = useHydrated();
   return (
@@ -31,7 +34,19 @@ export function Button({
       type="button"
       className={cn(variants({ variant, size }), className)}
       {...props}
-      disabled={asChild ? undefined : !ready || props.disabled}
-    />
+      aria-busy={loading || undefined}
+      disabled={asChild ? undefined : !ready || props.disabled || loading}
+    >
+      {asChild ? (
+        children
+      ) : (
+        <>
+          {loading && (
+            <Loader2 size={16} className="button-spinner" aria-hidden="true" />
+          )}
+          {children}
+        </>
+      )}
+    </Comp>
   );
 }

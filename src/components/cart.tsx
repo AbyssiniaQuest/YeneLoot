@@ -109,7 +109,8 @@ export function useCart() {
 export function CartLink() {
   const { lines } = useCart();
   return (
-    <Link prefetch={false}
+    <Link
+      prefetch
       href="/cart"
       className="cart-link"
       aria-label={`Cart, ${lines.length} items`}

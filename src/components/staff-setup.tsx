@@ -67,7 +67,7 @@ export function StaffSetup() {
           {error}
         </p>
       )}
-      <Button disabled={busy} type="submit">
+      <Button loading={busy} disabled={busy} type="submit">
         Set password and continue
       </Button>
     </form>

@@ -141,7 +141,7 @@ function ModerateMessage({
           Hide the content and attachments from the customer. The message and
           moderation audit remain saved.
         </small>
-        <Button type="submit" variant="outline" disabled={busy}>
+        <Button type="submit" variant="outline" loading={busy} disabled={busy}>
           Redact content
         </Button>
         {error && <p role="alert">{error}</p>}
@@ -217,7 +217,7 @@ function DeliveryCard({
           <Button
             variant="outline"
             size="sm"
-            disabled={busy}
+            loading={busy} disabled={busy}
             onClick={() => void action("reveal")}
           >
             Reveal delivery code
@@ -227,7 +227,7 @@ function DeliveryCard({
         <small className="telegram-ack-text">Receipt acknowledged ✓</small>
       ) : (
         !staff && (
-          <Button size="sm" disabled={busy} onClick={() => void action("acknowledge")}>
+          <Button size="sm" loading={busy} disabled={busy} onClick={() => void action("acknowledge")}>
             I received this delivery
           </Button>
         )
@@ -1270,7 +1270,7 @@ function PortalChatSession({
                 type="submit"
                 size="sm"
                 className="telegram-send-btn"
-                disabled={busy || (!body.trim() && !file)}
+                loading={busy} disabled={busy || (!body.trim() && !file)}
                 title="Send message"
               >
                 <Send size={15} />

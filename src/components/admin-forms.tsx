@@ -443,7 +443,7 @@ export function EntityEditor({
               {error}
             </div>
           )}
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" loading={busy} disabled={busy}>
             {busy ? "Saving…" : "Save changes"}
           </Button>
         </form>
@@ -480,7 +480,7 @@ export function DeleteRecord({
           </Button>
           <Button
             variant="destructive"
-            disabled={busy}
+            loading={busy} disabled={busy}
             onClick={async () => {
               setBusy(true);
               try {
@@ -528,7 +528,7 @@ export function ActionButton({
     <Button
       size="sm"
       variant={variant}
-      disabled={busy || disabled}
+      loading={busy} disabled={busy || disabled}
       onClick={async () => {
         setBusy(true);
         try {
@@ -602,7 +602,7 @@ export function SettingsForm({
           onUploaded={(url) => setValue({ ...value, logoUrl: url })}
         />
       )}
-      <Button disabled={busy} type="submit">
+      <Button loading={busy} disabled={busy} type="submit">
         Save {title.toLowerCase()}
       </Button>
     </form>
@@ -686,7 +686,7 @@ export function PriceTester({
             ))}
           </select>
         </label>
-        <Button disabled={busy} type="submit">
+        <Button loading={busy} disabled={busy} type="submit">
           Calculate
         </Button>
       </form>
@@ -936,7 +936,7 @@ export function OrderActions({
         refund only after making the transfer. No automatic transfer occurs
         here.
       </p>
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" loading={busy} disabled={busy}>
         Apply action
       </Button>
     </form>

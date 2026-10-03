@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { useCart } from "@/components/cart";
 
 const INTENT_KEY = "yeneloot-vbucks-buy-intent";
@@ -73,9 +74,10 @@ export function VbucksBuyButton({
 
   return (
     <div>
-      <button className="button button-primary" type="button" disabled={busy}
+      <button className="button button-primary" type="button" disabled={busy} aria-busy={busy || undefined}
         onClick={() => void purchase({ packageId, expectedTotal,
           idempotencyKey: crypto.randomUUID(), expiresAt: Date.now() + 15 * 60000 })}>
+        {busy && <Loader2 size={16} className="button-spinner" aria-hidden="true" />}
         {busy ? "Opening payment…" : "Buy now"}
       </button>
       {error && <p className="field-error" role="alert">{error}</p>}

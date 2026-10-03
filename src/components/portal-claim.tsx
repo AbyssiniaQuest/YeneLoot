@@ -14,7 +14,7 @@ export function ClaimOrder({ next }: { next: string }) {
         Continue to payment and keep the order conversation in your account.
       </p>
       <Button
-        disabled={busy}
+        loading={busy} disabled={busy}
         onClick={async () => {
           setBusy(true);
           try {

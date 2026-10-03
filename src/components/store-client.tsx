@@ -219,12 +219,12 @@ export function Hero({
           </div>
           <div className="hero-actions">
             <Button asChild>
-              <Link prefetch={false} href={`/checkout/GAME/${current.id}`}>
+              <Link prefetch href={`/checkout/GAME/${current.id}`}>
                 Buy now <ArrowRight size={18} />
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link prefetch={false} href={`/games/${current.slug}`}>Explore game</Link>
+              <Link prefetch href={`/games/${current.slug}`}>Explore game</Link>
             </Button>
           </div>
         </div>
@@ -270,7 +270,7 @@ export function Hero({
             {i === active && <ChevronRight size={16} />}
           </button>
         ))}
-        <Link prefetch={false} className="rail-link" href="/games">
+        <Link prefetch className="rail-link" href="/games">
           Find your next favorite <ArrowRight size={17} />
         </Link>
       </div>

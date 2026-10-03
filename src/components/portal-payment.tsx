@@ -533,7 +533,7 @@ export function PortalPayment({
 
               <Button
                 type="submit"
-                disabled={busy || !method || sessionExpired}
+                loading={busy} disabled={busy || !method || sessionExpired}
               >
                 {busy ? "Checking payment…" : "I have paid · Submit reference"}
               </Button>

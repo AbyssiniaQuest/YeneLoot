@@ -1,5 +1,7 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { copyText } from "@/lib/clipboard";
 import {
   CheckCircle2,
   Clock,
@@ -176,11 +178,25 @@ export function GamingIdentityFields({
     };
   }, [epic]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    },
+    [],
+  );
   const handleCopyBot = (botName: string) => {
     if (!botName) return;
-    void navigator.clipboard.writeText(botName);
+    // Show "Copied" on the very tap; the clipboard write finishes right after.
     setCopiedBot(botName);
-    setTimeout(() => setCopiedBot(null), 2000);
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopiedBot(null), 2000);
+    void copyText(botName).then((ok) => {
+      if (!ok) {
+        setCopiedBot(null);
+        toast.error("Copy failed. Press and hold the name to copy it.");
+      }
+    });
   };
 
   // Determine which bots to display in top helper cards
@@ -221,9 +237,10 @@ export function GamingIdentityFields({
                 </div>
                 <button
                   type="button"
-                  className="epic-bot-copy-btn"
+                  className={`epic-bot-copy-btn${copiedBot === bot.displayName ? " is-copied" : ""}`}
                   onClick={() => handleCopyBot(bot.displayName)}
                   aria-label={`Copy ${bot.displayName}`}
+                  aria-live="polite"
                 >
                   {copiedBot === bot.displayName ? (
                     <Check size={14} />
@@ -231,7 +248,7 @@ export function GamingIdentityFields({
                     <Copy size={14} />
                   )}
                   <span>
-                    {copiedBot === bot.displayName ? "Copied!" : "Copy"}
+                    {copiedBot === bot.displayName ? "Copied! ✓" : "Copy"}
                   </span>
                 </button>
               </div>
@@ -352,8 +369,9 @@ export function GamingIdentityFields({
               <div className="epic-bot-copy-row">
                 <button
                   type="button"
-                  className="epic-bot-copy-btn"
+                  className={`epic-bot-copy-btn${copiedBot === checkResult.botUsername ? " is-copied" : ""}`}
                   onClick={() => handleCopyBot(checkResult.botUsername)}
+                  aria-live="polite"
                 >
                   {copiedBot === checkResult.botUsername ? (
                     <Check size={14} />
@@ -362,7 +380,7 @@ export function GamingIdentityFields({
                   )}
                   <span>
                     {copiedBot === checkResult.botUsername
-                      ? "Copied!"
+                      ? "Copied! ✓"
                       : `Copy "${checkResult.botUsername}"`}
                   </span>
                 </button>

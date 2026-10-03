@@ -192,7 +192,7 @@ export function PaymentReview({
                 name="decision"
                 value="approve"
                 className="button-success"
-                disabled={busy}
+                loading={busy} disabled={busy}
               >
                 <CheckCircle2 size={16} />
                 Approve payment
@@ -203,7 +203,7 @@ export function PaymentReview({
               name="decision"
               value="reject"
               variant="destructive"
-              disabled={busy}
+              loading={busy} disabled={busy}
             >
               <XCircle size={16} />
               Reject payment
@@ -322,7 +322,7 @@ export function ConversationTools({
         {(!assignedStaffId || (!isAssignedToMe && canTakeOver)) && (
           <Button
             variant="outline"
-            disabled={busy}
+            loading={busy} disabled={busy}
             onClick={() =>
               void run({ action: "assign", conversationId, staffId: currentStaffId })
             }
@@ -450,7 +450,7 @@ export function ConversationTools({
                 </select>
               </label>
 
-              <Button type="submit" className="button-primary" disabled={busy}>
+              <Button type="submit" className="button-primary" loading={busy} disabled={busy}>
                 <Send size={15} />
                 Send Delivery to Customer
               </Button>

@@ -197,7 +197,7 @@ export function CustomerFriendship({
                   {error}
                 </p>
               )}
-              <Button type="submit" disabled={busy || !confirmed}>
+              <Button type="submit" loading={busy} disabled={busy || !confirmed}>
                 {busy ? "Saving…" : "Confirm friend request"}
               </Button>
             </form>

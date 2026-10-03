@@ -735,7 +735,7 @@ export function AddEpicAccountModal({
             </Button>
             <Button
               type="submit"
-              disabled={busy || (!showAdvanced && !code.trim())}
+              loading={busy} disabled={busy || (!showAdvanced && !code.trim())}
               style={{
                 background: "#10b981",
                 color: "#fff",

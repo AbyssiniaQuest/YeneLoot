@@ -82,12 +82,15 @@ export function MobileStoreNavigation({
         <Link
           key={href}
           href={href}
+          prefetch
           aria-current={active(path, href) ? "page" : undefined}
         >
           <span>
             <Icon size={21} />
             {name === "Cart" && cart.lines.length > 0 && (
-              <b>{cart.lines.length}</b>
+              <b key={cart.lines.length} className="badge-pop">
+                {cart.lines.length}
+              </b>
             )}
           </span>
           <small>{name}</small>
@@ -95,8 +98,10 @@ export function MobileStoreNavigation({
       ))}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
-          <button>
-            <Menu size={21} />
+          <button type="button" aria-label="More">
+            <span>
+              <Menu size={21} />
+            </span>
             <small>More</small>
           </button>
         </DialogTrigger>
@@ -237,15 +242,24 @@ export function AdminMobileNavigation({
             <Link
               key={l.href}
               href={l.href}
+              prefetch
               aria-current={active(path, l.href) ? "page" : undefined}
             >
-              <Icon size={21} />
+              <span>
+                <Icon size={21} />
+              </span>
               <small>{l.href === "/admin" ? "Today" : l.label}</small>
             </Link>
           );
         })}
-        <button onClick={() => setOpen(true)} aria-label="More admin tools">
-          <Settings size={21} />
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="More admin tools"
+        >
+          <span>
+            <Settings size={21} />
+          </span>
           <small>More</small>
         </button>
       </nav>
