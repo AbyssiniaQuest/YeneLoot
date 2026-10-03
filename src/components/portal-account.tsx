@@ -179,7 +179,7 @@ export function AccountAuth({
           }}
         >
           <strong style={{ color: "#4ade80" }}>Your order is reserved!</strong>
-          <span style={{ color: "#cbd5e1", fontSize: "0.88rem" }}>
+          <span style={{ color: "#d4d6d8", fontSize: "0.88rem" }}>
             Create a quick store account (or sign in below) to view payment
             instructions and open your live order chat.
           </span>

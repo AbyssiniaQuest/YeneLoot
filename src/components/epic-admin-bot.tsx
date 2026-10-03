@@ -346,7 +346,7 @@ export function AddEpicAccountModal({
                     display: "flex",
                     alignItems: "center",
                     gap: "8px",
-                    color: "#f8fafc",
+                    color: "var(--text)",
                     fontWeight: 600,
                     fontSize: "0.9rem",
                   }}
@@ -356,8 +356,8 @@ export function AddEpicAccountModal({
                       width: "22px",
                       height: "22px",
                       borderRadius: "50%",
-                      background: "rgba(96, 165, 250, 0.2)",
-                      color: "#60a5fa",
+                      background: "rgba(198, 243, 107, 0.2)",
+                      color: "var(--accent)",
                       display: "inline-flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -373,7 +373,7 @@ export function AddEpicAccountModal({
                 <div
                   style={{
                     fontSize: "0.82rem",
-                    color: "#94a3b8",
+                    color: "var(--muted)",
                     lineHeight: 1.5,
                   }}
                 >
@@ -389,9 +389,9 @@ export function AddEpicAccountModal({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "8px",
-                    background: "rgba(59, 130, 246, 0.15)",
-                    border: "1px solid rgba(59, 130, 246, 0.4)",
-                    color: "#60a5fa",
+                    background: "rgba(198, 243, 107, 0.15)",
+                    border: "1px solid rgba(198, 243, 107, 0.4)",
+                    color: "var(--accent)",
                     padding: "9px 16px",
                     borderRadius: "8px",
                     fontSize: "0.85rem",
@@ -405,7 +405,7 @@ export function AddEpicAccountModal({
                   Open Epic Games Login Page ↗
                 </a>
 
-                <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                <div style={{ fontSize: "0.75rem", color: "#70777f" }}>
                   After signing in, Epic will redirect to a page showing your
                   32-character code (or JSON).
                 </div>
@@ -428,7 +428,7 @@ export function AddEpicAccountModal({
                     display: "flex",
                     alignItems: "center",
                     gap: "8px",
-                    color: "#f8fafc",
+                    color: "var(--text)",
                     fontWeight: 600,
                     fontSize: "0.9rem",
                   }}
@@ -470,11 +470,11 @@ export function AddEpicAccountModal({
                     fontSize: "0.85rem",
                     background: "rgba(0, 0, 0, 0.3)",
                     border: "1px solid rgba(255, 255, 255, 0.12)",
-                    color: "#f8fafc",
+                    color: "var(--text)",
                   }}
                 />
 
-                <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                <div style={{ fontSize: "0.75rem", color: "#70777f" }}>
                   💡 You can paste the 32-character code, the browser URL bar,
                   or the entire page JSON. The system will automatically extract
                   it and generate permanent device credentials.
@@ -521,7 +521,7 @@ export function AddEpicAccountModal({
                         ? "rgba(16, 185, 129, 0.2)"
                         : "transparent",
                     color:
-                      advancedMode === "credentials" ? "#34d399" : "#94a3b8",
+                      advancedMode === "credentials" ? "#34d399" : "var(--muted)",
                     border: `1px solid ${
                       advancedMode === "credentials"
                         ? "rgba(16, 185, 129, 0.4)"
@@ -543,7 +543,7 @@ export function AddEpicAccountModal({
                       advancedMode === "manual"
                         ? "rgba(255, 255, 255, 0.1)"
                         : "transparent",
-                    color: advancedMode === "manual" ? "#f8fafc" : "#94a3b8",
+                    color: advancedMode === "manual" ? "var(--text)" : "var(--muted)",
                     border: `1px solid ${
                       advancedMode === "manual"
                         ? "rgba(255, 255, 255, 0.3)"
@@ -580,7 +580,7 @@ export function AddEpicAccountModal({
                         borderRadius: "6px",
                         background: "rgba(0,0,0,0.3)",
                         border: "1px solid rgba(255,255,255,0.12)",
-                        color: "#f8fafc",
+                        color: "var(--text)",
                       }}
                     />
                   </div>
@@ -606,7 +606,7 @@ export function AddEpicAccountModal({
                         borderRadius: "6px",
                         background: "rgba(0,0,0,0.3)",
                         border: "1px solid rgba(255,255,255,0.12)",
-                        color: "#f8fafc",
+                        color: "var(--text)",
                       }}
                     />
                   </div>
@@ -632,7 +632,7 @@ export function AddEpicAccountModal({
                         borderRadius: "6px",
                         background: "rgba(0,0,0,0.3)",
                         border: "1px solid rgba(255,255,255,0.12)",
-                        color: "#f8fafc",
+                        color: "var(--text)",
                       }}
                     />
                   </div>
@@ -657,7 +657,7 @@ export function AddEpicAccountModal({
                         borderRadius: "6px",
                         background: "rgba(0,0,0,0.3)",
                         border: "1px solid rgba(255,255,255,0.12)",
-                        color: "#f8fafc",
+                        color: "var(--text)",
                       }}
                     />
                   </div>
@@ -685,7 +685,7 @@ export function AddEpicAccountModal({
                       borderRadius: "6px",
                       background: "rgba(0,0,0,0.3)",
                       border: "1px solid rgba(255,255,255,0.12)",
-                      color: "#f8fafc",
+                      color: "var(--text)",
                     }}
                   />
                 </div>
@@ -704,7 +704,7 @@ export function AddEpicAccountModal({
               style={{
                 background: "transparent",
                 border: "none",
-                color: "#64748b",
+                color: "#70777f",
                 fontSize: "0.78rem",
                 cursor: "pointer",
                 textDecoration: "underline",
@@ -782,7 +782,7 @@ export function AccountQuotaTracker({ quota }: { quota: AccountGiftingQuota }) {
           <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
             Daily Gifting Quota
           </span>
-          <span style={{ fontSize: "0.75rem", color: "#9aa9bb" }}>
+          <span style={{ fontSize: "0.75rem", color: "#a5aab0" }}>
             (5/5 limit)
           </span>
         </div>
@@ -851,7 +851,7 @@ export function AccountQuotaTracker({ quota }: { quota: AccountGiftingQuota }) {
           style={{
             cursor: "pointer",
             fontSize: "0.8rem",
-            color: "#60a5fa",
+            color: "var(--accent)",
             fontWeight: 500,
           }}
         >
@@ -888,7 +888,7 @@ export function AccountQuotaTracker({ quota }: { quota: AccountGiftingQuota }) {
                   prefetch={false}
                   href={`/admin/orders/${slot.orderId}`}
                   style={{
-                    color: "#93c5fd",
+                    color: "var(--accent)",
                     textDecoration: "underline",
                     fontSize: "0.75rem",
                   }}
@@ -901,7 +901,7 @@ export function AccountQuotaTracker({ quota }: { quota: AccountGiftingQuota }) {
           <p
             style={{
               fontSize: "0.72rem",
-              color: "#9aa9bb",
+              color: "#a5aab0",
               margin: "4px 0 0",
               lineHeight: 1.4,
             }}

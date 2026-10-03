@@ -150,6 +150,42 @@ function ModerateMessage({
   );
 }
 
+
+/** Product avatar with a lettered fallback so a missing or broken image never shows raw alt text. */
+function ProductThumb({
+  src,
+  title,
+  imgClassName,
+  fallbackClassName,
+}: {
+  src?: string | null;
+  title: string;
+  imgClassName: string;
+  fallbackClassName: string;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) {
+    return (
+      <div className={fallbackClassName} aria-hidden="true">
+        {(title || "?").slice(0, 1).toUpperCase()}
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt=""
+      className={imgClassName}
+      ref={(el) => {
+        // Covers images that failed before React attached onError (server-rendered markup).
+        if (el && el.complete && el.naturalWidth === 0) setFailedSrc(src);
+      }}
+      onError={() => setFailedSrc(src)}
+    />
+  );
+}
+
 function DeliveryCard({
   delivery,
   conversationId,
@@ -615,6 +651,15 @@ function PortalChatSession({
     }
   };
 
+  // On phones an open conversation takes over the screen: the account heading
+  // and tabs hide (CSS keys off this flag) so the composer is always on screen.
+  useEffect(() => {
+    if (hideSidebar || mobileView !== "chat") return;
+    const root = document.documentElement;
+    root.setAttribute("data-chat-focus", "");
+    return () => root.removeAttribute("data-chat-focus");
+  }, [hideSidebar, mobileView]);
+
   return (
     <div
       className={`telegram-chat-layout mobile-${mobileView} ${
@@ -672,18 +717,12 @@ function PortalChatSession({
                   }}
                 >
                   <div className="telegram-item-avatar">
-                    {item.productImage ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={item.productImage}
-                        alt={item.productTitle}
-                        className="telegram-thumb-img"
-                      />
-                    ) : (
-                      <div className="telegram-thumb-fallback">
-                        {item.productTitle.slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
+                    <ProductThumb
+                      src={item.productImage}
+                      title={item.productTitle}
+                      imgClassName="telegram-thumb-img"
+                      fallbackClassName="telegram-thumb-fallback"
+                    />
                   </div>
                   <div className="telegram-item-content">
                     <div className="telegram-item-top">
@@ -735,20 +774,12 @@ function PortalChatSession({
             )}
 
             <div className="telegram-header-avatar">
-              {data.order?.productImage ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={data.order.productImage}
-                  alt={data.order.productTitle}
-                  className="telegram-header-thumb"
-                />
-              ) : (
-                <div className="telegram-header-fallback">
-                  {(data.order?.productTitle || data.conversation.topic)
-                    .slice(0, 1)
-                    .toUpperCase()}
-                </div>
-              )}
+              <ProductThumb
+                src={data.order?.productImage}
+                title={data.order?.productTitle || data.conversation.topic}
+                imgClassName="telegram-header-thumb"
+                fallbackClassName="telegram-header-fallback"
+              />
             </div>
 
             <div className="telegram-header-info">

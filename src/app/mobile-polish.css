@@ -149,6 +149,14 @@ button[aria-busy="true"] {
   }
 }
 
+/* Chat composer: a compact one-line field that grows, never a 100px box */
+.telegram-textarea {
+  min-height: 40px;
+  max-height: 120px;
+  padding: 9px 4px;
+  border-radius: 0 !important;
+}
+
 /* ------------------------------------------------------------------ */
 /* 3. Phones and small tablets                                         */
 /* ------------------------------------------------------------------ */
@@ -265,13 +273,35 @@ button[aria-busy="true"] {
     min-height: 44px;
   }
 
-  /* Chats fit the visible viewport and survive the on-screen keyboard */
-  .telegram-chat-layout,
-  .telegram-chat-layout.layout-embedded {
-    height: min(
-      calc(var(--vvh) - 130px),
-      calc(100dvh - 130px)
+  /* Chats: an open conversation fills the screen below the sticky header
+     (CSS-only height from the visual viewport), and while the keyboard is
+     open it becomes a full-screen sheet so header and composer stay visible. */
+  html[data-chat-focus] .portal-heading,
+  html[data-chat-focus] .portal-nav {
+    display: none;
+  }
+  html[data-chat-focus] .portal-shell {
+    padding-top: 12px;
+  }
+  .admin-main {
+    --chat-offset: 148px;
+  }
+  .telegram-chat-layout {
+    --chat-offset: 80px;
+  }
+  .admin-main .telegram-chat-layout {
+    --chat-offset: 148px;
+  }
+  html[data-chat-focus] .telegram-chat-layout:not(.layout-embedded) {
+    height: max(
+      380px,
+      calc(var(--vvh) - var(--chat-offset) - var(--mobile-nav-total) - 8px)
     );
+    min-height: 0;
+    max-height: none;
+  }
+  .telegram-chat-layout.layout-embedded {
+    height: min(740px, calc(100dvh - 170px));
     min-height: 420px;
     max-height: none;
   }
@@ -280,10 +310,126 @@ button[aria-busy="true"] {
     display: none;
   }
   html[data-kb-open] .telegram-chat-layout,
-  html[data-kb-open] .telegram-chat-layout.layout-embedded {
-    height: calc(var(--vvh) - 12px);
+  html[data-kb-open] .telegram-chat-layout.layout-embedded,
+  html[data-kb-open][data-chat-focus] .telegram-chat-layout:not(.layout-embedded) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--vvt, 0px);
+    height: var(--vvh);
     min-height: 0;
+    max-height: none;
+    margin: 0;
+    border: 0;
     border-radius: 0;
+    z-index: 80;
+    overscroll-behavior: contain;
+  }
+
+  /* Chat header: the title gets the room, icon-only back button */
+  .telegram-header-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .telegram-header-info {
+    flex: 1 1 auto;
+  }
+  .telegram-mobile-back {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .telegram-icon-action {
+    width: 44px;
+    height: 44px;
+  }
+  .telegram-attach-btn,
+  .telegram-emoji-trigger {
+    width: 44px;
+    height: 44px;
+  }
+  .telegram-send-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .telegram-input-bar {
+    padding: 3px 4px 3px 6px;
+  }
+  .telegram-input-container {
+    padding: 8px 10px 10px;
+  }
+}
+@media (max-width: 799px) {
+  /* Two-row chat header: [back + title + presence][search][close] / [status pill] */
+  .telegram-main-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "left search close"
+      "pill pill pill";
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px 10px;
+  }
+  .telegram-header-actions {
+    display: contents;
+  }
+  .telegram-header-left {
+    grid-area: left;
+    gap: 4px;
+  }
+  .telegram-header-actions .telegram-icon-action {
+    grid-area: search;
+  }
+  .telegram-header-actions .portal-chat-close-btn {
+    grid-area: close;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .telegram-header-actions .telegram-status-pill {
+    grid-area: pill;
+    justify-self: start;
+    margin-left: 48px;
+    font-size: 0.64rem;
+    padding: 3px 9px;
+  }
+  .telegram-header-avatar,
+  .telegram-title-sep,
+  .telegram-user-self {
+    display: none;
+  }
+  .telegram-mobile-back span {
+    display: none;
+  }
+  .telegram-header-title-row {
+    flex-wrap: wrap;
+    white-space: normal;
+    row-gap: 0;
+    line-height: 1.25;
+  }
+  .telegram-order-link {
+    white-space: nowrap;
+  }
+  .telegram-header-product {
+    flex-basis: 100%;
+    min-width: 0;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .telegram-header-sub {
+    font-size: 0.72rem;
+  }
+  /* Typing space is precious: the pill row steps aside while the keyboard is up. */
+  html[data-kb-open] .telegram-header-actions .telegram-status-pill {
+    display: none;
+  }
+  html[data-kb-open] .telegram-main-header {
+    padding-bottom: 8px;
   }
 }
 
@@ -335,4 +481,52 @@ button[aria-busy="true"] {
   width: 44px;
   height: 44px;
   cursor: pointer;
+}
+
+/* Chat header: let the title keep its own row whenever the chat pane is narrow (embedded admin
+   order room, admin chat beside its context panel) instead of squeezing it to nothing. */
+@media (min-width: 800px) {
+  .telegram-main-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .telegram-header-left {
+    flex: 1 1 240px;
+  }
+  .telegram-header-actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .telegram-header-avatar {
+    flex-shrink: 0;
+  }
+}
+
+/* The admin sidebar takes 240px, so the order-context panel only sits beside the chat
+   when the viewport is genuinely wide; below that it drops under the conversation. */
+@media (min-width: 1000px) and (max-width: 1599px) {
+  .admin-main .portal-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-main .portal-workspace .chat-aside-panel {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: start;
+  }
+}
+@media (min-width: 1600px) {
+  .admin-main .portal-workspace {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+/* Composer focus: highlight the rounded bar, not a square box around the textarea. */
+.telegram-textarea:focus,
+.telegram-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.telegram-input-bar:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }

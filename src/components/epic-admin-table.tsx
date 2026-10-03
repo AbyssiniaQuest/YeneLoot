@@ -386,7 +386,7 @@ export function AccountDetailDrawer({
                     fontSize: "1.25rem",
                     fontWeight: 700,
                     margin: 0,
-                    color: "#f8fafc",
+                    color: "var(--text)",
                   }}
                 >
                   {account.displayName}
@@ -394,9 +394,9 @@ export function AccountDetailDrawer({
                 {account.isPrimary && (
                   <span
                     style={{
-                      background: "rgba(59, 130, 246, 0.2)",
-                      border: "1px solid rgba(59, 130, 246, 0.4)",
-                      color: "#60a5fa",
+                      background: "rgba(198, 243, 107, 0.2)",
+                      border: "1px solid rgba(198, 243, 107, 0.4)",
+                      color: "var(--accent)",
                       padding: "2px 8px",
                       borderRadius: "6px",
                       fontSize: "0.7rem",
@@ -423,7 +423,7 @@ export function AccountDetailDrawer({
               <DialogPrimitive.Description
                 style={{
                   fontSize: "0.85rem",
-                  color: "#94a3b8",
+                  color: "var(--muted)",
                   margin: "4px 0 0",
                 }}
               >
@@ -439,7 +439,7 @@ export function AccountDetailDrawer({
               style={{
                 background: "transparent",
                 border: "none",
-                color: "#94a3b8",
+                color: "var(--muted)",
                 cursor: "pointer",
                 padding: "4px",
                 borderRadius: "6px",
@@ -522,7 +522,7 @@ export function AccountDetailDrawer({
                   style={{
                     fontSize: "2rem",
                     fontWeight: 800,
-                    color: "#f8fafc",
+                    color: "var(--text)",
                     letterSpacing: "-0.02em",
                   }}
                 >
@@ -534,7 +534,7 @@ export function AccountDetailDrawer({
                 <div
                   style={{
                     fontSize: "0.78rem",
-                    color: "#94a3b8",
+                    color: "var(--muted)",
                     marginTop: "4px",
                   }}
                 >
@@ -578,7 +578,7 @@ export function AccountDetailDrawer({
                     display: "flex",
                     alignItems: "center",
                     gap: "8px",
-                    color: "#e2e8f0",
+                    color: "#e8e9ea",
                     fontSize: "0.88rem",
                     fontWeight: 600,
                   }}
@@ -609,7 +609,7 @@ export function AccountDetailDrawer({
                             : "rgba(245, 158, 11, 0.35)"
                     }`,
                     color: !account.giftingSyncedAt
-                      ? "#94a3b8"
+                      ? "var(--muted)"
                       : effectiveAvailableGifts === 5
                         ? "#34d399"
                         : effectiveAvailableGifts === 0
@@ -663,7 +663,7 @@ export function AccountDetailDrawer({
               <div
                 style={{
                   fontSize: "0.82rem",
-                  color: "#94a3b8",
+                  color: "var(--muted)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
@@ -673,7 +673,7 @@ export function AccountDetailDrawer({
               >
                 <span>
                   {!account.giftingSyncedAt ? (
-                    <span style={{ color: "#94a3b8" }}>
+                    <span style={{ color: "var(--muted)" }}>
                       Sync required to detect real 24h gift usage.
                     </span>
                   ) : effectiveAvailableGifts === 5 ? (
@@ -687,7 +687,7 @@ export function AccountDetailDrawer({
                   )}
                 </span>
                 {account.giftingSyncedAt && (
-                  <span style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                  <span style={{ fontSize: "0.74rem", color: "#70777f" }}>
                     Live Fortnite sync:{" "}
                     {formatRelativeTime(account.giftingSyncedAt)}
                   </span>
@@ -754,7 +754,7 @@ export function AccountDetailDrawer({
                               <div
                                 style={{
                                   fontSize: "0.72rem",
-                                  color: "#94a3b8",
+                                  color: "var(--muted)",
                                   marginTop: "1px",
                                 }}
                               >
@@ -830,13 +830,13 @@ export function AccountDetailDrawer({
                             {slotNum}
                           </span>
                           <div>
-                            <div style={{ fontWeight: 600, color: "#f8fafc" }}>
+                            <div style={{ fontWeight: 600, color: "var(--text)" }}>
                               In 24h Cooldown
                             </div>
                             <div
                               style={{
                                 fontSize: "0.72rem",
-                                color: "#94a3b8",
+                                color: "var(--muted)",
                                 marginTop: "1px",
                               }}
                             >
@@ -874,7 +874,7 @@ export function AccountDetailDrawer({
                     background: "rgba(255, 255, 255, 0.02)",
                     border: "1px dashed rgba(255, 255, 255, 0.12)",
                     textAlign: "center",
-                    color: "#94a3b8",
+                    color: "var(--muted)",
                     fontSize: "0.85rem",
                   }}
                 >
@@ -885,13 +885,13 @@ export function AccountDetailDrawer({
                   <div
                     style={{
                       fontWeight: 600,
-                      color: "#cbd5e1",
+                      color: "#d4d6d8",
                       marginBottom: "4px",
                     }}
                   >
                     Gifting Slots Not Yet Synced
                   </div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                  <div style={{ fontSize: "0.78rem", color: "#70777f" }}>
                     Click &apos;Sync Authoritative Data&apos; above to query
                     live gifting quota and 24h active gifts from Fortnite.
                   </div>
@@ -914,7 +914,7 @@ export function AccountDetailDrawer({
                 style={{
                   fontSize: "0.85rem",
                   fontWeight: 600,
-                  color: "#e2e8f0",
+                  color: "#e8e9ea",
                 }}
               >
                 Account Controls
@@ -930,9 +930,9 @@ export function AccountDetailDrawer({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "6px",
-                    background: "rgba(59, 130, 246, 0.12)",
-                    border: "1px solid rgba(59, 130, 246, 0.35)",
-                    color: "#60a5fa",
+                    background: "rgba(198, 243, 107, 0.12)",
+                    border: "1px solid rgba(198, 243, 107, 0.35)",
+                    color: "var(--accent)",
                     padding: "8px 14px",
                     borderRadius: "6px",
                     fontSize: "0.82rem",
@@ -997,13 +997,13 @@ export function AccountDetailDrawer({
                     gap: "6px",
                     background: account.isHidden
                       ? "rgba(245, 158, 11, 0.12)"
-                      : "rgba(148, 163, 184, 0.12)",
+                      : "rgba(150, 155, 159, 0.12)",
                     border: `1px solid ${
                       account.isHidden
                         ? "rgba(245, 158, 11, 0.35)"
-                        : "rgba(148, 163, 184, 0.35)"
+                        : "rgba(150, 155, 159, 0.35)"
                     }`,
-                    color: account.isHidden ? "#fbbf24" : "#cbd5e1",
+                    color: account.isHidden ? "#fbbf24" : "#d4d6d8",
                     padding: "8px 14px",
                     borderRadius: "6px",
                     fontSize: "0.82rem",
@@ -1094,7 +1094,7 @@ export function AccountDetailDrawer({
                         onClick={() => setConfirmRemove(false)}
                         style={{
                           background: "rgba(255, 255, 255, 0.1)",
-                          color: "#94a3b8",
+                          color: "var(--muted)",
                           border: "none",
                           padding: "4px 8px",
                           borderRadius: "4px",
@@ -1396,7 +1396,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
         <div>
           <span className="eyebrow">FULFILLMENT EPIC ACCOUNTS</span>
           <h1 style={{ margin: "4px 0 6px" }}>Epic Accounts</h1>
-          <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.95rem" }}>
+          <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.95rem" }}>
             Manage connected gifting accounts, monitor real V-Bucks balances,
             and track rolling 24-hour gifting quotas.
           </p>
@@ -1454,15 +1454,15 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                         flexWrap: "wrap",
                       }}
                     >
-                      <strong style={{ fontSize: "0.95rem", color: "#f8fafc" }}>
+                      <strong style={{ fontSize: "0.95rem", color: "var(--text)" }}>
                         {a.displayName}
                       </strong>
                       {a.isPrimary && (
                         <span
                           style={{
-                            background: "rgba(59, 130, 246, 0.2)",
-                            border: "1px solid rgba(59, 130, 246, 0.4)",
-                            color: "#60a5fa",
+                            background: "rgba(198, 243, 107, 0.2)",
+                            border: "1px solid rgba(198, 243, 107, 0.4)",
+                            color: "var(--accent)",
                             padding: "2px 6px",
                             borderRadius: "4px",
                             fontSize: "0.68rem",
@@ -1477,7 +1477,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                     <div
                       style={{
                         fontSize: "0.78rem",
-                        color: "#94a3b8",
+                        color: "var(--muted)",
                         marginTop: "2px",
                       }}
                     >
@@ -1527,7 +1527,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                             <span
                               style={{
                                 fontSize: "0.72rem",
-                                color: "#94a3b8",
+                                color: "var(--muted)",
                                 whiteSpace: "nowrap",
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
@@ -1589,7 +1589,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                               style={{
                                 fontSize: "0.82rem",
                                 fontWeight: 600,
-                                color: "#64748b",
+                                color: "#70777f",
                               }}
                             >
                               — Unsynced
@@ -1597,7 +1597,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                             <span
                               style={{
                                 fontSize: "0.72rem",
-                                color: "#64748b",
+                                color: "#70777f",
                               }}
                             >
                               Not yet synced
@@ -1639,7 +1639,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                           a.vbucksBalance !== null &&
                           a.vbucksBalance !== undefined
                             ? "#34d399"
-                            : "#94a3b8",
+                            : "var(--muted)",
                         display: "flex",
                         alignItems: "center",
                         gap: "6px",
@@ -1653,7 +1653,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                     <div
                       style={{
                         fontSize: "0.72rem",
-                        color: "#64748b",
+                        color: "#70777f",
                         marginTop: "2px",
                       }}
                     >
@@ -1705,11 +1705,11 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                         style={{
                           border: a.isHidden
                             ? "1px solid rgba(245, 158, 11, 0.4)"
-                            : "1px solid rgba(148, 163, 184, 0.2)",
+                            : "1px solid rgba(150, 155, 159, 0.2)",
                           background: a.isHidden
                             ? "rgba(245, 158, 11, 0.15)"
                             : "rgba(255, 255, 255, 0.04)",
-                          color: a.isHidden ? "#fbbf24" : "#94a3b8",
+                          color: a.isHidden ? "#fbbf24" : "var(--muted)",
                           cursor:
                             togglingVisibilityId === a.id ? "wait" : "pointer",
                         }}
@@ -1765,7 +1765,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                       <span
                         className="epic-action-btn epic-action-details"
                         style={{
-                          color: "#60a5fa",
+                          color: "var(--accent)",
                           cursor: "pointer",
                         }}
                       >
@@ -1785,7 +1785,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             style={{
               padding: "36px 20px",
               textAlign: "center",
-              color: "#94a3b8",
+              color: "var(--muted)",
             }}
           >
             <p style={{ margin: "0 0 12px", fontSize: "0.95rem" }}>
@@ -1825,7 +1825,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             style={{
               maxWidth: "460px",
               padding: "24px",
-              background: "#0f172a",
+              background: "#1b1c1e",
               border: "1px solid rgba(239, 68, 68, 0.3)",
               borderRadius: "12px",
               boxShadow: "0 20px 40px rgba(0, 0, 0, 0.6)",
@@ -1857,7 +1857,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                 style={{
                   fontSize: "1.15rem",
                   fontWeight: 700,
-                  color: "#f8fafc",
+                  color: "var(--text)",
                   margin: 0,
                 }}
               >
@@ -1868,13 +1868,13 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             <DialogPrimitive.Description
               style={{
                 fontSize: "0.88rem",
-                color: "#94a3b8",
+                color: "var(--muted)",
                 lineHeight: 1.5,
                 marginBottom: "20px",
               }}
             >
               Are you sure you want to remove{" "}
-              <strong style={{ color: "#f8fafc" }}>
+              <strong style={{ color: "var(--text)" }}>
                 {accountToRemove?.displayName}
               </strong>
               ? Its login credentials will be cleared and it will be removed
@@ -1897,7 +1897,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                 style={{
                   background: "rgba(255, 255, 255, 0.08)",
                   border: "1px solid rgba(255, 255, 255, 0.15)",
-                  color: "#cbd5e1",
+                  color: "#d4d6d8",
                   padding: "8px 16px",
                   borderRadius: "6px",
                   fontSize: "0.85rem",

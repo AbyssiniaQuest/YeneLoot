@@ -31,10 +31,10 @@
 }
 .portal-nav a {
   padding: 12px 18px;
-  border: 1px solid #30333f;
+  border: 1px solid #34373b;
   border-radius: 12px;
   white-space: nowrap;
-  background: #181a23;
+  background: #1b1d20;
 }
 .portal-nav a:hover {
   border-color: var(--accent);
@@ -65,7 +65,7 @@
 .portal-auth-divider::after {
   content: "";
   flex: 1;
-  border-top: 1px solid #30333f;
+  border-top: 1px solid #34373b;
 }
 .portal-auth .portal-google {
   width: 100%;
@@ -99,7 +99,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid #30333f;
+  border-bottom: 1px solid #34373b;
   padding: 18px 0;
   overflow-wrap: anywhere;
 }
@@ -108,7 +108,7 @@
 }
 .portal-row small {
   display: block;
-  color: #a4abbc;
+  color: #abafb5;
   font-size: 0.8rem;
   margin-top: 5px;
 }
@@ -123,7 +123,7 @@
 }
 .portal-chat-heading {
   padding: 20px;
-  border-bottom: 1px solid #30333f;
+  border-bottom: 1px solid #34373b;
   align-items: flex-start;
 }
 .portal-chat-heading h2 {
@@ -132,7 +132,7 @@
   overflow-wrap: anywhere;
 }
 .portal-chat-heading small {
-  color: #a4abbc;
+  color: #abafb5;
 }
 .portal-chat-history {
   height: 54dvh;
@@ -144,11 +144,11 @@
   flex-direction: column;
   gap: 16px;
   padding: 20px;
-  background: #11131b;
+  background: #141618;
 }
 .portal-message {
   align-self: flex-start;
-  background: #242836;
+  background: #2a2d30;
   padding: 14px 16px;
   border-radius: 16px 16px 16px 4px;
   max-width: 88%;
@@ -169,16 +169,16 @@
   align-items: center;
   justify-content: space-between;
   font-size: 0.75rem;
-  color: #bac3d1;
+  color: #c2c5c9;
   flex-wrap: wrap;
 }
 .portal-system {
   align-self: center;
   background: transparent;
   text-align: center;
-  color: #b3bdcc;
+  color: #bcbfc3;
   font-size: 0.82rem;
-  border: 1px solid #303746;
+  border: 1px solid #373a3f;
   border-radius: 10px;
 }
 .portal-system .portal-message-meta {
@@ -194,7 +194,7 @@
   padding: 16px;
   display: grid;
   gap: 10px;
-  border-top: 1px solid #30333f;
+  border-top: 1px solid #34373b;
 }
 .portal-composer textarea {
   width: 100%;
@@ -202,7 +202,7 @@
   min-height: 76px;
 }
 .portal-composer small {
-  color: #a4abbc;
+  color: #abafb5;
   font-size: 0.75rem;
 }
 .portal-file {
@@ -307,7 +307,7 @@
   overflow-wrap: anywhere;
 }
 .portal-facts dt {
-  color: #a4abbc;
+  color: #abafb5;
 }
 .portal-facts dd {
   margin: 0;
@@ -318,7 +318,7 @@
   margin-top: 24px;
 }
 .portal-customer {
-  border-bottom: 1px solid #30333f;
+  border-bottom: 1px solid #34373b;
   padding: 12px 0;
 }
 .portal-notifications {
@@ -444,7 +444,7 @@
 }
 .portal-chat-order {
   padding: 12px 20px;
-  border-bottom: 1px solid #30333f;
+  border-bottom: 1px solid #34373b;
   font-size: 0.85rem;
 }
 .portal-chat-order summary {
@@ -483,8 +483,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  background: #181c24;
-  border: 1px solid #2d3342;
+  background: #1c1e20;
+  border: 1px solid #34373b;
   border-radius: 12px;
   gap: 16px;
   margin: 8px 0;
@@ -492,7 +492,7 @@
 .portal-amount-label {
   display: block;
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 2px;
@@ -500,13 +500,13 @@
 .portal-amount-box .portal-total {
   font-size: 1.8rem;
   font-weight: 800;
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 
 /* Live Payment Timer */
 .payment-timer-box {
-  background: #141720;
-  border: 1px solid #272e3d;
+  background: #181a1c;
+  border: 1px solid #2f3236;
   border-radius: 12px;
   padding: 16px 20px;
   margin: 6px 0;
@@ -524,28 +524,28 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #e2e8f0;
+  color: #e8e9ea;
 }
 .payment-timer-digits {
   font-family: monospace, ui-monospace, sans-serif;
   font-size: 1.1rem;
   font-weight: 700;
-  color: var(--accent, #a6ff00);
-  background: #1f2533;
+  color: var(--accent, var(--accent));
+  background: #26292c;
   padding: 3px 10px;
   border-radius: 6px;
-  border: 1px solid #333d52;
+  border: 1px solid #3e4247;
 }
 .payment-timer-track {
   width: 100%;
   height: 8px;
-  background: #1f2533;
+  background: #26292c;
   border-radius: 999px;
   overflow: hidden;
 }
 .payment-timer-fill {
   height: 100%;
-  background: linear-gradient(90deg, #10b981, var(--accent, #a6ff00));
+  background: linear-gradient(90deg, #10b981, var(--accent, var(--accent)));
   border-radius: 999px;
   transition: width 1s linear;
 }
@@ -567,8 +567,8 @@
 
 /* Order and Account Details Rehydration Box */
 .portal-account-details {
-  background: #161a23;
-  border: 1px solid #2b3140;
+  background: #1b1c1e;
+  border: 1px solid #323539;
   border-radius: 12px;
   padding: 16px 20px;
   display: grid;
@@ -578,14 +578,14 @@
   font-size: 0.9rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #94a3b8;
+  color: #a1a5ab;
   margin: 0 0 4px;
 }
 .portal-identity-group {
   display: grid;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1px solid #252b38;
+  border-top: 1px solid #2b2e32;
 }
 .portal-identity-group:first-of-type {
   padding-top: 0;
@@ -602,13 +602,13 @@
   font-size: 1rem;
 }
 .portal-order-link {
-  color: #f8fafc;
+  color: #fafafa;
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
 }
 .portal-order-link:hover {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 
 /* Telebirr USSD Helper */
@@ -641,7 +641,7 @@
 .portal-cancel-trigger {
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: #a1a5ab;
   font-size: 0.85rem;
   display: inline-flex;
   align-items: center;
@@ -656,8 +656,8 @@
 }
 .portal-cancel-modal {
   max-width: 480px;
-  background: #181c26;
-  border: 1px solid #333c50;
+  background: #1d1f21;
+  border: 1px solid #3d4146;
   border-radius: 16px;
   padding: 24px;
 }
@@ -674,7 +674,7 @@
 .portal-cancel-desc {
   font-size: 0.95rem;
   line-height: 1.5;
-  color: #cbd5e1;
+  color: #d4d6d8;
   margin-bottom: 24px;
 }
 .portal-dialog-actions {
@@ -697,9 +697,9 @@
   white-space: nowrap;
 }
 .status-badge-gray {
-  background: #262a34;
-  color: #9ca3af;
-  border: 1px solid #3b4252;
+  background: #2a2d30;
+  color: #a0a5ab;
+  border: 1px solid #42464b;
 }
 .status-badge-blue {
   background: #172554;
@@ -754,7 +754,7 @@
   justify-content: space-between;
   padding: 8px 10px;
   border-radius: 6px;
-  color: #7d8b9b;
+  color: #858b93;
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.07em;
@@ -766,15 +766,15 @@
 
 .admin-nav-accordion-header:hover {
   background: rgba(255, 255, 255, 0.04);
-  color: #f1f5f9;
+  color: #f4f5f6;
 }
 
 .admin-nav-accordion-header.open {
-  color: #cbd5e1;
+  color: #d4d6d8;
 }
 
 .admin-nav-accordion-header.has-active {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 
 .admin-nav-accordion-title {
@@ -784,33 +784,33 @@
 }
 
 .admin-group-icon {
-  color: #64748b;
+  color: #70777f;
   flex-shrink: 0;
   transition: color 0.15s;
 }
 
 .admin-nav-accordion-header:hover .admin-group-icon,
 .admin-nav-accordion-header.open .admin-group-icon {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 
 .admin-nav-chevron {
-  color: #64748b;
+  color: #70777f;
   flex-shrink: 0;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), color 0.15s;
 }
 
 .admin-nav-chevron.open {
   transform: rotate(180deg);
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 
 .active-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--accent, #a6ff00);
-  box-shadow: 0 0 6px rgba(166, 255, 0, 0.8);
+  background: var(--accent, var(--accent));
+  box-shadow: 0 0 6px rgba(198, 243, 107, 0.8);
   display: inline-block;
   margin-left: 3px;
   vertical-align: middle;
@@ -836,7 +836,7 @@
   border-radius: 6px;
   font-size: 0.82rem !important;
   line-height: 1.25;
-  color: #94a3b8;
+  color: #a1a5ab;
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
@@ -847,16 +847,16 @@
 
 .admin-sidebar .admin-sidebar-nav a.admin-nav-item:hover,
 .admin-sidebar nav a.admin-nav-item:hover {
-  background: rgba(166, 255, 0, 0.08) !important;
-  color: var(--accent, #a6ff00) !important;
+  background: rgba(198, 243, 107, 0.08) !important;
+  color: var(--accent, var(--accent)) !important;
 }
 
 .admin-sidebar .admin-sidebar-nav a.admin-nav-item.active,
 .admin-sidebar nav a.admin-nav-item.active {
   background: #18281a !important;
-  color: var(--accent, #a6ff00) !important;
+  color: var(--accent, var(--accent)) !important;
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--accent, #a6ff00);
+  box-shadow: inset 2px 0 0 var(--accent, var(--accent));
 }
 
 /* ==========================================================================
@@ -891,12 +891,12 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #64748b;
+  color: #70777f;
   padding: 4px 6px;
 }
 
 .admin-mobile-nav-group-header svg {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 
 .admin-mobile-nav-group-items {
@@ -916,7 +916,7 @@
   min-height: 46px;
   padding: 10px 12px;
   border-radius: 7px;
-  color: #cbd5e1;
+  color: #d4d6d8;
   text-decoration: none;
   font-size: 0.92rem;
   transition: background-color 0.15s ease, color 0.15s ease;
@@ -930,38 +930,38 @@
 }
 
 .admin-mobile-link-arrow {
-  color: #475569;
+  color: #52575e;
   font-size: 1.1rem;
   transition: transform 0.15s ease, color 0.15s ease;
 }
 
 .admin-mobile-nav-link:hover,
 .admin-mobile-nav-link:active {
-  background: rgba(166, 255, 0, 0.1);
-  color: var(--accent, #a6ff00);
+  background: rgba(198, 243, 107, 0.1);
+  color: var(--accent, var(--accent));
 }
 
 .admin-mobile-nav-link:hover .admin-mobile-link-arrow,
 .admin-mobile-nav-link:active .admin-mobile-link-arrow {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
   transform: translateX(3px);
 }
 
 .admin-mobile-nav-link.active {
   background: #192e1e;
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
   font-weight: 600;
 }
 
 .admin-mobile-nav-link.active .admin-mobile-link-arrow {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 .admin-nav-header {
   font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #64748b;
+  color: #70777f;
   padding: 10px 12px 4px;
 }
 
@@ -986,27 +986,27 @@
   gap: 8px;
   padding: 8px 16px;
   border-radius: 999px;
-  background: #161a23;
-  border: 1px solid #2b3242;
-  color: #94a3b8;
+  background: #1b1c1e;
+  border: 1px solid #33363a;
+  color: #a1a5ab;
   font-size: 0.85rem;
   text-decoration: none;
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .admin-chat-tab:hover {
-  background: #1f2533;
-  color: #f8fafc;
+  background: #26292c;
+  color: #fafafa;
 }
 .admin-chat-tab.active {
   background: #172a1d;
-  border-color: var(--accent, #a6ff00);
-  color: var(--accent, #a6ff00);
+  border-color: var(--accent, var(--accent));
+  color: var(--accent, var(--accent));
   font-weight: 600;
 }
 .admin-tab-count {
   font-size: 0.72rem;
-  background: #252c3b;
+  background: #2d3033;
   color: inherit;
   padding: 2px 7px;
   border-radius: 999px;
@@ -1027,7 +1027,7 @@
 .search-icon {
   position: absolute;
   left: 12px;
-  color: #64748b;
+  color: #70777f;
   pointer-events: none;
 }
 .search-input-wrapper input {
@@ -1044,28 +1044,28 @@
   gap: 16px;
   padding: 16px 20px;
   text-decoration: none;
-  background: #151821;
-  border: 1px solid #262c3c;
+  background: #191b1d;
+  border: 1px solid #2e3134;
   border-radius: 12px;
   transition: border-color 0.15s, background 0.15s, transform 0.15s;
 }
 .admin-chat-card:hover {
-  background: #1c2230;
-  border-color: var(--accent, #a6ff00);
+  background: #232629;
+  border-color: var(--accent, var(--accent));
 }
 .admin-chat-card.unread {
-  border-left: 4px solid var(--accent, #a6ff00);
+  border-left: 4px solid var(--accent, var(--accent));
 }
 .chat-card-avatar {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #1e293b, #334155);
+  background: linear-gradient(135deg, #292c30, #3f4349);
   display: grid;
   place-items: center;
   font-weight: 700;
   font-size: 1.05rem;
-  color: #f8fafc;
+  color: #fafafa;
   flex-shrink: 0;
 }
 .chat-card-content {
@@ -1087,26 +1087,26 @@
 }
 .chat-customer-name {
   font-size: 1rem;
-  color: #f8fafc;
+  color: #fafafa;
 }
 .chat-order-tag {
   font-size: 0.75rem;
-  background: #212736;
-  color: #94a3b8;
+  background: #282b2f;
+  color: #a1a5ab;
   padding: 2px 7px;
   border-radius: 4px;
-  border: 1px solid #31394c;
+  border: 1px solid #3a3e43;
 }
 .chat-card-time {
   font-size: 0.75rem;
-  color: #64748b;
+  color: #70777f;
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 .chat-card-topic {
   font-size: 0.88rem;
-  color: #cbd5e1;
+  color: #d4d6d8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1120,7 +1120,7 @@
 }
 .chat-assignee-tag {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1134,12 +1134,12 @@
   font-weight: 700;
 }
 .chat-card-arrow {
-  color: #475569;
+  color: #52575e;
   flex-shrink: 0;
   transition: color 0.15s, transform 0.15s;
 }
 .admin-chat-card:hover .chat-card-arrow {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
   transform: translateX(3px);
 }
 
@@ -1153,8 +1153,8 @@
 }
 .chat-order-summary {
   padding: 16px 20px;
-  background: #151821;
-  border: 1px solid #272d3d;
+  background: #191b1d;
+  border: 1px solid #2f3236;
   display: grid;
   gap: 12px;
 }
@@ -1167,18 +1167,18 @@
 .chat-order-summary-header h4 {
   margin: 4px 0 0;
   font-size: 1rem;
-  color: #f8fafc;
+  color: #fafafa;
 }
 .chat-order-summary .order-price {
   font-size: 1.25rem;
   font-weight: 800;
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 .chat-order-facts {
   display: grid;
   gap: 8px;
   font-size: 0.85rem;
-  border-top: 1px solid #232938;
+  border-top: 1px solid #2a2d31;
   padding-top: 10px;
 }
 .chat-fact-row {
@@ -1193,7 +1193,7 @@
   gap: 6px;
 }
 .order-link-pill {
-  color: #38bdf8;
+  color: var(--accent);
   text-decoration: none;
   font-weight: 600;
 }
@@ -1208,8 +1208,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 18px;
-  background: #151821;
-  border: 1px solid #272d3d;
+  background: #191b1d;
+  border: 1px solid #2f3236;
 }
 .chat-staff-header {
   display: flex;
@@ -1219,21 +1219,21 @@
 .chat-staff-label {
   font-size: 0.7rem;
   text-transform: uppercase;
-  color: #64748b;
+  color: #70777f;
   display: block;
 }
 .delivery-form-card {
   padding: 18px 20px;
   display: grid;
   gap: 14px;
-  background: #151821;
-  border: 1px solid #272d3d;
+  background: #191b1d;
+  border: 1px solid #2f3236;
 }
 .delivery-form-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #f8fafc;
+  color: #fafafa;
 }
 .delivery-form-header h3 {
   font-size: 1rem;
@@ -1270,8 +1270,8 @@
   padding: 20px 24px;
   display: grid;
   gap: 16px;
-  background: #141720;
-  border: 1px solid #272d3d;
+  background: #181a1c;
+  border: 1px solid #2f3236;
   border-radius: 14px;
 }
 .payment-card-header {
@@ -1280,7 +1280,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  border-bottom: 1px solid #212634;
+  border-bottom: 1px solid #282a2d;
   padding-bottom: 14px;
 }
 .payment-ref-group {
@@ -1292,7 +1292,7 @@
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: #70777f;
 }
 .payment-ref-value {
   display: inline-flex;
@@ -1303,11 +1303,11 @@
   font-family: monospace, ui-monospace, sans-serif;
   font-size: 1.15rem;
   font-weight: 700;
-  color: #f8fafc;
-  background: #1e2432;
+  color: #fafafa;
+  background: #25282b;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid #2f384a;
+  border: 1px solid #383c41;
 }
 .payment-status-group {
   display: flex;
@@ -1316,7 +1316,7 @@
 }
 .payment-timestamp {
   font-size: 0.75rem;
-  color: #64748b;
+  color: #70777f;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1357,8 +1357,8 @@
   gap: 12px;
 }
 .payment-stat-box {
-  background: #181d28;
-  border: 1px solid #262c3c;
+  background: #1e2022;
+  border: 1px solid #2e3134;
   padding: 12px 16px;
   border-radius: 10px;
   display: flex;
@@ -1369,12 +1369,12 @@
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: #70777f;
 }
 .stat-value {
   font-size: 1.4rem;
   font-weight: 800;
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 .stat-alert {
   font-size: 0.75rem;
@@ -1382,7 +1382,7 @@
 }
 .stat-value-sub {
   font-size: 0.95rem;
-  color: #f8fafc;
+  color: #fafafa;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1394,11 +1394,11 @@
 }
 .stat-note {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .payment-actions-container {
   padding-top: 12px;
-  border-top: 1px solid #212634;
+  border-top: 1px solid #282a2d;
 }
 .payment-action-buttons {
   display: flex;
@@ -1432,10 +1432,10 @@
 }
 .portal-tech-details {
   margin-top: 4px;
-  border: 1px solid #212634;
+  border: 1px solid #282a2d;
   border-radius: 8px;
   padding: 8px 14px;
-  background: #11131a;
+  background: #141517;
 }
 .portal-tech-details summary {
   cursor: pointer;
@@ -1443,7 +1443,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: 0.8rem;
-  color: #64748b;
+  color: #70777f;
   user-select: none;
 }
 .details-chevron {
@@ -1462,10 +1462,10 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .tech-row code {
-  color: #cbd5e1;
+  color: #d4d6d8;
   font-family: monospace;
 }
 
@@ -1478,7 +1478,7 @@
   align-items: center;
   gap: 16px;
   padding: 18px 24px;
-  background: linear-gradient(135deg, #16241a, #141720);
+  background: linear-gradient(135deg, #16241a, #181a1c);
   border: 1px solid #23472d;
   border-radius: 12px;
 }
@@ -1489,7 +1489,7 @@
 }
 .next-action-title {
   font-size: 1.1rem;
-  color: #f8fafc;
+  color: #fafafa;
 }
 .order-payments-section {
   display: grid;
@@ -1507,7 +1507,7 @@
 }
 .section-title-row p {
   font-size: 0.85rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   margin: 0;
 }
 
@@ -1537,7 +1537,7 @@
 }
 .payment-confirming-text {
   font-size: 0.88rem;
-  color: #cbd5e1;
+  color: #d4d6d8;
   margin: 0;
   line-height: 1.5;
 }
@@ -1548,8 +1548,8 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px 20px;
-  background: #141722;
-  border: 1px solid #272f42;
+  background: #191b1d;
+  border: 1px solid #313438;
   border-radius: 12px;
   margin-top: 10px;
 }
@@ -1569,8 +1569,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: #0d0f17;
-  border: 1px solid #1f2538;
+  background: #111213;
+  border: 1px solid #282b2f;
   border-radius: 8px;
   padding: 12px 14px;
 }
@@ -1578,7 +1578,7 @@
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .payment-review-ref-row {
   display: flex;
@@ -1590,7 +1590,7 @@
 .payment-review-ref-value {
   font-family: monospace, ui-monospace, sans-serif;
   font-size: 1.05rem;
-  color: #f8fafc;
+  color: #fafafa;
   word-break: break-all;
 }
 .payment-review-reason {
@@ -1601,15 +1601,15 @@
 }
 .payment-review-subtext {
   font-size: 0.85rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   margin: 0;
   line-height: 1.4;
 }
 
 /* Payment Submitted — Waiting for Manual Review Card */
 .payment-manual-review-card {
-  background: #141824;
-  border: 1px solid #29354d;
+  background: #1a1c1e;
+  border: 1px solid #373a3f;
   border-radius: 14px;
   padding: 22px 24px;
   display: flex;
@@ -1626,7 +1626,7 @@
 .manual-review-header h3 {
   font-size: 1.1rem;
   font-weight: 600;
-  color: #f8fafc;
+  color: #fafafa;
   margin: 0;
 }
 .manual-review-icon {
@@ -1635,18 +1635,18 @@
 }
 .manual-review-message {
   font-size: 0.92rem;
-  color: #cbd5e1;
+  color: #d4d6d8;
   line-height: 1.5;
   margin: 0;
 }
 .manual-review-reason {
   font-size: 0.82rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   margin: 0;
-  background: #0f121d;
+  background: #141618;
   padding: 6px 12px;
   border-radius: 6px;
-  border: 1px solid #1c2336;
+  border: 1px solid #26292c;
 }
 .manual-review-actions {
   margin-top: 4px;
@@ -1659,7 +1659,7 @@
 }
 .manual-review-hint {
   font-size: 0.8rem;
-  color: #64748b;
+  color: #70777f;
   margin-top: 2px;
 }
 
@@ -1695,7 +1695,7 @@
   gap: 14px;
   padding: 20px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #121c17, #0f131c);
+  background: linear-gradient(135deg, #121c17, #141517);
   border: 1px solid #1c3826;
   margin: 12px 0 0;
 }
@@ -1713,17 +1713,17 @@
   margin: 0 0 4px;
   font-size: 1.05rem;
   font-weight: 600;
-  color: #f8fafc;
+  color: #fafafa;
 }
 .portal-closed-header p {
   margin: 0;
   font-size: 0.88rem;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .portal-closed-subtext {
   margin: 0;
   font-size: 0.86rem;
-  color: #cbd5e1;
+  color: #d4d6d8;
   line-height: 1.5;
 }
 .portal-support-channels {
@@ -1770,8 +1770,8 @@
 .telegram-chat-layout {
   display: grid;
   grid-template-columns: 340px 1fr;
-  background: #0c0e15;
-  border: 1px solid #1d2331;
+  background: #0f1012;
+  border: 1px solid #24272a;
   border-radius: 16px;
   overflow: hidden;
   height: 76vh;
@@ -1785,18 +1785,18 @@
 .telegram-chat-sidebar {
   display: flex;
   flex-direction: column;
-  background: #0f121b;
-  border-right: 1px solid #1a202d;
+  background: #141516;
+  border-right: 1px solid #212326;
   overflow: hidden;
   min-width: 0;
 }
 .telegram-sidebar-header {
   padding: 14px 16px;
-  border-bottom: 1px solid #1a202d;
+  border-bottom: 1px solid #212326;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #111520;
+  background: #17181a;
 }
 .telegram-sidebar-title-row {
   display: flex;
@@ -1806,14 +1806,14 @@
 .telegram-sidebar-title-row h3 {
   font-size: 0.96rem;
   font-weight: 600;
-  color: #f8fafc;
+  color: #fafafa;
   margin: 0;
 }
 .telegram-sidebar-count {
   font-size: 0.72rem;
   font-weight: 700;
-  background: #1c2333;
-  color: #94a3b8;
+  background: #25272a;
+  color: #a1a5ab;
   padding: 2px 8px;
   border-radius: 999px;
 }
@@ -1825,21 +1825,21 @@
 .telegram-sidebar-search input {
   width: 100%;
   padding: 8px 30px 8px 32px;
-  background: #161b26;
-  border: 1px solid #232b3d;
+  background: #1c1e20;
+  border: 1px solid #2d3033;
   border-radius: 8px;
   font-size: 0.82rem;
-  color: #f8fafc;
+  color: #fafafa;
   outline: none;
   transition: border-color 0.15s;
 }
 .telegram-sidebar-search input:focus {
-  border-color: #3b465e;
+  border-color: #474c52;
 }
 .telegram-search-icon {
   position: absolute;
   left: 10px;
-  color: #64748b;
+  color: #70777f;
   pointer-events: none;
 }
 .telegram-clear-btn {
@@ -1847,7 +1847,7 @@
   right: 8px;
   background: transparent;
   border: none;
-  color: #64748b;
+  color: #70777f;
   cursor: pointer;
   padding: 4px;
 }
@@ -1862,17 +1862,17 @@
   display: flex;
   gap: 12px;
   padding: 12px 14px;
-  border-bottom: 1px solid #141823;
+  border-bottom: 1px solid #1a1b1d;
   cursor: pointer;
   transition: background 0.15s ease;
   user-select: none;
 }
 .telegram-sidebar-item:hover {
-  background: #141824;
+  background: #1a1c1e;
 }
 .telegram-sidebar-item.active {
-  background: #181f2c;
-  border-left: 3px solid var(--accent, #a6ff00);
+  background: #202224;
+  border-left: 3px solid var(--accent, var(--accent));
 }
 .telegram-item-avatar {
   flex-shrink: 0;
@@ -1880,7 +1880,7 @@
   height: 40px;
   border-radius: 50%;
   overflow: hidden;
-  background: #1e2536;
+  background: #272a2d;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1892,7 +1892,7 @@
 }
 .telegram-thumb-fallback {
   font-weight: 700;
-  color: #cbd5e1;
+  color: #d4d6d8;
   font-size: 0.95rem;
 }
 .telegram-item-content {
@@ -1911,17 +1911,17 @@
 .telegram-item-ref {
   font-size: 0.78rem;
   font-weight: 600;
-  color: #38bdf8;
+  color: var(--accent);
 }
 .telegram-item-time {
   font-size: 0.7rem;
-  color: #64748b;
+  color: #70777f;
   flex-shrink: 0;
 }
 .telegram-item-title {
   font-size: 0.84rem;
   font-weight: 500;
-  color: #e2e8f0;
+  color: #e8e9ea;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1935,7 +1935,7 @@
 }
 .telegram-item-snippet {
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1963,16 +1963,16 @@
   background: #f59e0b;
 }
 .telegram-status-dot.pill-pending {
-  background: #94a3b8;
+  background: #a1a5ab;
 }
 .telegram-status-dot.pill-default {
-  background: #64748b;
+  background: #70777f;
 }
 .telegram-unread-pill {
   font-size: 0.68rem;
   font-weight: 700;
-  color: #0b0e14;
-  background: var(--accent, #a6ff00);
+  color: #0e0f11;
+  background: var(--accent, var(--accent));
   padding: 1px 6px;
   border-radius: 999px;
   min-width: 18px;
@@ -1981,7 +1981,7 @@
 .telegram-sidebar-empty {
   padding: 30px 16px;
   text-align: center;
-  color: #64748b;
+  color: #70777f;
   font-size: 0.85rem;
 }
 
@@ -1989,7 +1989,7 @@
 .telegram-chat-main {
   display: flex;
   flex-direction: column;
-  background: #0b0e14;
+  background: #0e0f11;
   min-width: 0;
   height: 100%;
   overflow: hidden;
@@ -2000,8 +2000,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 18px;
-  border-bottom: 1px solid #1a202d;
-  background: #10141f;
+  border-bottom: 1px solid #212326;
+  background: #161719;
   gap: 12px;
   z-index: 5;
 }
@@ -2017,7 +2017,7 @@
   gap: 4px;
   font-size: 0.82rem;
   font-weight: 600;
-  color: #38bdf8;
+  color: var(--accent);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -2030,7 +2030,7 @@
   height: 38px;
   border-radius: 50%;
   overflow: hidden;
-  background: #1a2233;
+  background: #242629;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -2043,7 +2043,7 @@
 }
 .telegram-header-fallback {
   font-weight: 700;
-  color: #f8fafc;
+  color: #fafafa;
   font-size: 0.95rem;
 }
 .telegram-header-info {
@@ -2062,18 +2062,18 @@
   text-overflow: ellipsis;
 }
 .telegram-order-link {
-  color: #f8fafc;
+  color: #fafafa;
   text-decoration: none;
   font-weight: 600;
 }
 .telegram-order-link:hover {
-  color: var(--accent, #a6ff00);
+  color: var(--accent, var(--accent));
 }
 .telegram-title-sep {
-  color: #475569;
+  color: #52575e;
 }
 .telegram-header-product {
-  color: #cbd5e1;
+  color: #d4d6d8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2083,7 +2083,7 @@
   align-items: center;
   gap: 6px;
   font-size: 0.76rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2092,7 +2092,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .telegram-online-dot {
   width: 6px;
@@ -2103,7 +2103,7 @@
   flex-shrink: 0;
 }
 .telegram-user-self {
-  color: #64748b;
+  color: #70777f;
 }
 .telegram-header-actions {
   display: flex;
@@ -2127,17 +2127,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #161b26;
-  border: 1px solid #242c3d;
-  color: #94a3b8;
+  background: #1c1e20;
+  border: 1px solid #2d3034;
+  color: #a1a5ab;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 .telegram-icon-action:hover,
 .telegram-icon-action.active {
-  background: #202738;
-  color: #f8fafc;
-  border-color: #3b465e;
+  background: #292c2f;
+  color: #fafafa;
+  border-color: #474c52;
 }
 
 /* Status Pill Colors */
@@ -2147,9 +2147,9 @@
   border: 1px solid rgba(16, 185, 129, 0.28);
 }
 .pill-progress {
-  background: rgba(56, 189, 248, 0.12);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(198, 243, 107, 0.12);
+  color: var(--accent);
+  border: 1px solid rgba(198, 243, 107, 0.28);
 }
 .pill-review {
   background: rgba(245, 158, 11, 0.12);
@@ -2157,21 +2157,21 @@
   border: 1px solid rgba(245, 158, 11, 0.28);
 }
 .pill-pending {
-  background: rgba(148, 163, 184, 0.12);
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(150, 155, 159, 0.12);
+  color: #d4d6d8;
+  border: 1px solid rgba(150, 155, 159, 0.28);
 }
 .pill-default {
-  background: #1c2230;
-  color: #94a3b8;
-  border: 1px solid #2a3348;
+  background: #232629;
+  color: #a1a5ab;
+  border: 1px solid #35383d;
 }
 
 /* In-chat search bar */
 .telegram-inchat-search {
   padding: 8px 16px;
-  background: #121622;
-  border-bottom: 1px solid #1f2738;
+  background: #181a1c;
+  border-bottom: 1px solid #282b2f;
   display: flex;
   align-items: center;
   position: relative;
@@ -2179,15 +2179,15 @@
 .telegram-inchat-search input {
   width: 100%;
   padding: 6px 30px 6px 32px;
-  background: #0b0e14;
-  border: 1px solid #232c3f;
+  background: #0e0f11;
+  border: 1px solid #2e3134;
   border-radius: 6px;
   font-size: 0.82rem;
-  color: #f8fafc;
+  color: #fafafa;
   outline: none;
 }
 .telegram-inchat-search input:focus {
-  border-color: #38bdf8;
+  border-color: var(--accent);
 }
 
 /* Payment Status Alert Banner */
@@ -2224,7 +2224,7 @@
 }
 .telegram-payment-banner-text span {
   font-size: 0.76rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2235,7 +2235,7 @@
   justify-content: center;
   white-space: nowrap;
   background: #f59e0b;
-  color: #0b0f19;
+  color: #111213;
   font-size: 0.78rem;
   font-weight: 600;
   padding: 6px 14px;
@@ -2282,7 +2282,7 @@
 }
 .telegram-completed-banner-text span {
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   line-height: 1.35;
 }
 .telegram-support-pill-btn {
@@ -2309,8 +2309,8 @@
 
 /* Pinned Delivery Banner */
 .telegram-pinned-banner {
-  background: #121822;
-  border-bottom: 1px solid #1d2738;
+  background: #181a1c;
+  border-bottom: 1px solid #282a2d;
 }
 .telegram-pinned-header {
   display: flex;
@@ -2322,35 +2322,35 @@
   transition: background 0.15s;
 }
 .telegram-pinned-header:hover {
-  background: #161e2a;
+  background: #1e2022;
 }
 .telegram-pinned-title {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 0.82rem;
-  color: #38bdf8;
+  color: var(--accent);
 }
 .telegram-pinned-icon {
-  color: #38bdf8;
+  color: var(--accent);
   flex-shrink: 0;
 }
 .telegram-pinned-toggle {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: #70777f;
   cursor: pointer;
   display: flex;
   align-items: center;
 }
 .telegram-pinned-content {
   padding: 12px 18px;
-  border-top: 1px solid #1a2230;
-  background: #0d1118;
+  border-top: 1px solid #222528;
+  background: #111214;
 }
 .telegram-delivery-box {
   margin: 6px 0;
-  background: #121820;
+  background: #17191b;
   border: 1px solid #1d3324;
   border-radius: 10px;
   padding: 14px 16px;
@@ -2389,7 +2389,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: #090c12;
+  background: #0d0d0e;
 }
 .telegram-load-earlier {
   display: flex;
@@ -2414,15 +2414,15 @@
   left: 10%;
   right: 10%;
   height: 1px;
-  background: #1c2230;
+  background: #232629;
   z-index: 1;
 }
 .telegram-date-pill {
   position: relative;
   z-index: 2;
-  background: #141823;
-  border: 1px solid #22293b;
-  color: #94a3b8;
+  background: #1a1b1d;
+  border: 1px solid #2b2e32;
+  color: #a1a5ab;
   font-size: 0.74rem;
   font-weight: 600;
   padding: 3px 12px;
@@ -2435,9 +2435,9 @@
 }
 .telegram-system-pill {
   max-width: 85%;
-  background: #121620;
-  border: 1px solid #1d2535;
-  color: #cbd5e1;
+  background: #17191b;
+  border: 1px solid #26292c;
+  color: #d4d6d8;
   font-size: 0.8rem;
   padding: 6px 14px;
   border-radius: 8px;
@@ -2451,7 +2451,7 @@
 }
 .telegram-system-time {
   font-size: 0.7rem;
-  color: #64748b;
+  color: #70777f;
 }
 
 /* Chat bubble rows */
@@ -2482,9 +2482,9 @@
   user-select: none;
 }
 .other-avatar {
-  background: #232c3f;
-  color: #38bdf8;
-  border: 1px solid #2c384f;
+  background: #2e3134;
+  color: var(--accent);
+  border: 1px solid #393d42;
 }
 .mine-avatar {
   background: #f97316;
@@ -2501,21 +2501,21 @@
   overflow-wrap: anywhere;
 }
 .row-other .telegram-bubble-box {
-  background: #151a24;
-  border: 1px solid #222938;
+  background: #1b1c1e;
+  border: 1px solid #2a2d30;
   border-bottom-left-radius: 3px;
-  color: #f1f5f9;
+  color: #f4f5f6;
 }
 .row-mine .telegram-bubble-box {
-  background: #1a283e;
-  border: 1px solid #273b5a;
+  background: #292c2f;
+  border: 1px solid #3c4045;
   border-bottom-right-radius: 3px;
   color: #ffffff;
 }
 .telegram-bubble-sender {
   font-size: 0.74rem;
   font-weight: 600;
-  color: #38bdf8;
+  color: var(--accent);
   margin-bottom: 2px;
 }
 .telegram-bubble-text {
@@ -2529,7 +2529,7 @@
   justify-content: flex-end;
   gap: 5px;
   font-size: 0.68rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   margin-top: 4px;
   user-select: none;
 }
@@ -2538,13 +2538,13 @@
   align-items: center;
 }
 .telegram-check {
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .telegram-check-read {
-  color: #38bdf8;
+  color: var(--accent);
 }
 .telegram-check-pending {
-  color: #64748b;
+  color: #70777f;
 }
 .telegram-check-failed {
   color: #ef4444;
@@ -2566,7 +2566,7 @@
 }
 .telegram-attachment-chip:hover {
   transform: translateY(-1px);
-  border-color: rgba(56, 189, 248, 0.4);
+  border-color: rgba(198, 243, 107, 0.4);
 }
 .telegram-thumb-inline {
   width: 100%;
@@ -2580,7 +2580,7 @@
   align-items: center;
   gap: 8px;
   font-size: 0.74rem;
-  color: #cbd5e1;
+  color: #d4d6d8;
   padding: 2px 4px;
 }
 .telegram-attach-name {
@@ -2590,7 +2590,7 @@
   font-weight: 500;
 }
 .telegram-attach-size {
-  color: #64748b;
+  color: #70777f;
   flex-shrink: 0;
 }
 
@@ -2600,16 +2600,16 @@
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
-  background: #131722;
-  border: 1px solid #202738;
+  background: #191a1c;
+  border: 1px solid #292c2f;
   border-radius: 999px;
   font-size: 0.76rem;
-  color: #94a3b8;
+  color: #a1a5ab;
   align-self: flex-start;
   margin-top: 4px;
 }
 .telegram-typing-name {
-  color: #38bdf8;
+  color: var(--accent);
   font-weight: 600;
 }
 .telegram-typing-dots {
@@ -2622,7 +2622,7 @@
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #38bdf8;
+  background: var(--accent);
   animation: telegramBounce 1.4s infinite ease-in-out both;
 }
 .telegram-typing-dots .dot:nth-child(1) {
@@ -2646,8 +2646,8 @@
 .telegram-input-container {
   position: relative;
   padding: 10px 16px 14px;
-  background: #0f121a;
-  border-top: 1px solid #1a202d;
+  background: #131416;
+  border-top: 1px solid #212326;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2657,8 +2657,8 @@
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  background: #161b26;
-  border: 1px solid #252d3f;
+  background: #1c1e20;
+  border: 1px solid #2f3236;
   border-radius: 8px;
   max-width: 260px;
 }
@@ -2670,7 +2670,7 @@
 }
 .telegram-preview-name {
   font-size: 0.78rem;
-  color: #cbd5e1;
+  color: #d4d6d8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2687,8 +2687,8 @@
   position: absolute;
   bottom: 65px;
   left: 45px;
-  background: #161b26;
-  border: 1px solid #252e42;
+  background: #1c1e20;
+  border: 1px solid #303337;
   border-radius: 12px;
   padding: 10px;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
@@ -2713,20 +2713,20 @@
   transition: background 0.15s;
 }
 .telegram-emoji-btn:hover {
-  background: #232b3d;
+  background: #2d3033;
 }
 .telegram-input-bar {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #151923;
-  border: 1px solid #232a3b;
+  background: #1a1c1e;
+  border: 1px solid #2c2f32;
   border-radius: 24px;
   padding: 6px 8px 6px 12px;
   transition: border-color 0.15s;
 }
 .telegram-input-bar:focus-within {
-  border-color: #3b4863;
+  border-color: #494e55;
 }
 .telegram-attach-btn {
   display: flex;
@@ -2735,13 +2735,13 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  color: #94a3b8;
+  color: #a1a5ab;
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
 .telegram-attach-btn:hover {
-  color: #f8fafc;
-  background: #1e2433;
+  color: #fafafa;
+  background: #26282b;
 }
 .telegram-emoji-trigger {
   display: flex;
@@ -2752,21 +2752,21 @@
   border-radius: 50%;
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: #a1a5ab;
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
 .telegram-emoji-trigger:hover,
 .telegram-emoji-trigger.active {
-  color: #f8fafc;
-  background: #1e2433;
+  color: #fafafa;
+  background: #26282b;
 }
 .telegram-textarea {
   flex: 1;
   background: transparent;
   border: none;
   outline: none;
-  color: #f8fafc;
+  color: #fafafa;
   font-size: 0.9rem;
   resize: none;
   max-height: 100px;
@@ -2781,8 +2781,8 @@
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  background: var(--accent, #a6ff00) !important;
-  color: #0b0e14 !important;
+  background: var(--accent, var(--accent)) !important;
+  color: #0e0f11 !important;
   border: none !important;
   cursor: pointer;
   flex-shrink: 0;
@@ -2790,7 +2790,7 @@
 }
 .telegram-send-btn:hover {
   transform: scale(1.05);
-  background: #b8ff1a !important;
+  background: #d3f98b !important;
 }
 .telegram-send-btn:disabled {
   opacity: 0.4 !important;
@@ -2827,8 +2827,8 @@
 .telegram-lightbox-card {
   max-width: 90vw;
   max-height: 90vh;
-  background: #0f131c;
-  border: 1px solid #232c3f;
+  background: #141517;
+  border: 1px solid #2e3134;
   border-radius: 14px;
   overflow: hidden;
   display: flex;
@@ -2840,8 +2840,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 18px;
-  border-bottom: 1px solid #1e2638;
-  background: #131824;
+  border-bottom: 1px solid #282b2e;
+  background: #1a1b1d;
   gap: 12px;
 }
 .telegram-lightbox-title {
@@ -2849,14 +2849,14 @@
   align-items: center;
   gap: 8px;
   font-size: 0.86rem;
-  color: #f8fafc;
+  color: #fafafa;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .telegram-lightbox-title small {
-  color: #64748b;
+  color: #70777f;
   font-size: 0.75rem;
 }
 .telegram-lightbox-actions {
@@ -2872,15 +2872,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #1a2233;
-  color: #cbd5e1;
-  border: 1px solid #2a354c;
+  background: #242629;
+  color: #d4d6d8;
+  border: 1px solid #373a3f;
   text-decoration: none;
   cursor: pointer;
   transition: all 0.15s;
 }
 .telegram-lightbox-btn:hover {
-  background: #232d42;
+  background: #2f3236;
   color: #ffffff;
 }
 .telegram-lightbox-close {
@@ -2907,7 +2907,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: #07090e;
+  background: #0a0a0b;
 }
 .telegram-lightbox-img {
   max-width: 100%;
@@ -2983,8 +2983,8 @@
   padding: 0;
   overflow: hidden;
   border-radius: 14px;
-  background: #0c0e15;
-  border: 1px solid #1d2331;
+  background: #0f1012;
+  border: 1px solid #24272a;
 }
 
 .admin-order-chat-panel .admin-chat-header-row {
@@ -2992,8 +2992,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  background: #111520;
-  border-bottom: 1px solid #1a202d;
+  background: #17181a;
+  border-bottom: 1px solid #212326;
 }
 
 .admin-order-chat-panel .admin-chat-header-row h3 {
@@ -3005,18 +3005,18 @@
 .admin-order-chat-empty {
   padding: 32px 24px;
   text-align: center;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 
 .empty-payment-notice {
   padding: 16px;
-  background: rgba(30, 41, 59, 0.4);
-  border: 1px dashed #334155;
+  background: rgba(34, 37, 42, 0.4);
+  border: 1px dashed #3f4349;
   border-radius: 10px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: #94a3b8;
+  color: #a1a5ab;
   font-size: 0.88rem;
 }
 
@@ -3037,24 +3037,24 @@
   border-radius: 999px;
   font-size: 0.82rem;
   font-weight: 500;
-  color: #94a3b8;
-  background: #111520;
-  border: 1px solid #1f2737;
+  color: #a1a5ab;
+  background: #17181a;
+  border: 1px solid #282b2e;
   text-decoration: none;
   transition: all 0.15s ease;
 }
 
 .admin-filter-pill:hover {
-  background: #171d2c;
-  color: #f1f5f9;
-  border-color: #2b354b;
+  background: #1f2124;
+  color: #f4f5f6;
+  border-color: #373a3f;
 }
 
 .admin-filter-pill.active {
-  background: #1e293b;
+  background: #292c30;
   color: #fff;
-  border-color: var(--primary, #3b82f6);
-  box-shadow: 0 0 0 1px var(--primary, #3b82f6);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .admin-filter-pill-badge {
@@ -3065,13 +3065,13 @@
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 600;
-  background: #1a2233;
-  color: #cbd5e1;
+  background: #242629;
+  color: #d4d6d8;
 }
 
 .admin-filter-pill.active .admin-filter-pill-badge {
-  background: var(--primary, #3b82f6);
-  color: #fff;
+  background: var(--accent);
+  color: #10120a;
 }
 
 .admin-filter-pill-badge.badge-urgent {

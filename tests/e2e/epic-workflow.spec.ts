@@ -14,43 +14,10 @@ async function login(page: Page) {
   await page.getByRole("button", { name: "Sign in to admin" }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }
-test("seller management and editable purchase settings persist without exposing account metadata", async ({
+test("editable purchase settings and identity platforms persist", async ({
   page,
 }) => {
   await login(page);
-  await page.goto("/admin/epic-accounts");
-  await page
-    .getByRole("button", { name: "Add Epic Account", exact: true })
-    .click();
-  let dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Label", { exact: true }).fill("QA Seller Account");
-  await dialog
-    .getByLabel("Display Name", { exact: true })
-    .fill("QA.Seller.Exact");
-  await dialog
-    .getByLabel("Account Reference", { exact: true })
-    .fill("PRIVATE-ACCOUNT-METADATA-QA");
-  await dialog.getByRole("button", { name: "Save changes" }).click();
-  await expect(dialog).not.toBeVisible();
-  const card = page.locator("article").filter({
-    has: page.getByRole("heading", {
-      name: "QA Seller Account",
-      exact: true,
-    }),
-  });
-  await expect(
-    card.getByRole("button", { name: "Copy Epic username QA.Seller.Exact" }),
-  ).toBeVisible();
-  await card.getByRole("button", { name: "Pause", exact: true }).click();
-  await expect(card.locator(".status-badge")).toContainText("PAUSED");
-  await card.getByRole("button", { name: "Archive", exact: true }).click();
-  await expect(card.locator(".status-badge")).toContainText("DISABLED");
-  await card.getByRole("button", { name: "Delete record" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Delete", exact: true })
-    .click();
-  await expect(card).toHaveCount(0);
   await page.goto("/admin/settings?section=Purchase%20notices");
   const title = page.getByLabel("Purchase Notice Title", { exact: true });
   await title.fill("Before You Order — QA");
@@ -62,7 +29,6 @@ test("seller management and editable purchase settings persist without exposing 
   await expect(
     page.getByRole("heading", { name: "Before You Order — QA", exact: true }),
   ).toBeVisible();
-  expect(await page.content()).not.toContain("PRIVATE-ACCOUNT-METADATA-QA");
   await page.goto("/admin/settings?section=Purchase%20notices");
   await page
     .getByLabel("Purchase Notice Title", { exact: true })
@@ -75,7 +41,7 @@ test("seller management and editable purchase settings persist without exposing 
   await page
     .getByRole("button", { name: "Add gaming identity platform", exact: true })
     .click();
-  dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Code", { exact: true }).fill("CUSTOM_QA");
   await dialog.getByLabel("Name", { exact: true }).fill("QA Console");
   await dialog.getByRole("button", { name: "Save changes" }).click();

@@ -221,7 +221,7 @@ export function GamingIdentityFields({
             <UserPlus size={16} className="text-cyan-400" />
             <span>Step 1: Add our Epic Account(s) on Epic Games / Fortnite</span>
           </div>
-          <p style={{ margin: 0, fontSize: "0.78rem", color: "#94a3b8" }}>
+          <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
             Fortnite gifts can only be delivered to friends. Copy our Epic account username and send a friend request in Epic Games Launcher or Fortnite:
           </p>
           <div className="epic-bot-cards-grid">
@@ -428,8 +428,8 @@ export function GamingIdentityFields({
               {checkResult.bots.map((b) => (
                 <div key={b.botId} className="epic-bot-breakdown-item">
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <strong style={{ color: "#f8fafc" }}>{b.botUsername}</strong>
-                    <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
+                    <strong style={{ color: "var(--text)" }}>{b.botUsername}</strong>
+                    <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
                       ({b.effectiveSlots}/5 slots)
                     </span>
                   </div>

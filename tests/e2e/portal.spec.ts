@@ -44,10 +44,12 @@ async function confirmCheckout(page: Page) {
   await page
     .getByLabel("Epic Games Display Name", { exact: true })
     .fill("QA.Epic.Customer");
-  await page
-    .getByLabel("Add Another Platform")
-    .selectOption("identity-playstation");
-  await page.getByLabel("PlayStation / PSN Username").fill("QA.PlayStation");
+  // Fortnite gift checkouts intentionally hide the extra-platform picker.
+  const platformPicker = page.getByLabel("Add Another Platform");
+  if ((await platformPicker.count()) > 0) {
+    await platformPicker.selectOption("identity-playstation");
+    await page.getByLabel("PlayStation / PSN Username").fill("QA.PlayStation");
+  }
   await expect(page.getByLabel("Telegram username")).toHaveCount(0);
   await page.getByRole("button", { name: "Review gaming account" }).click();
   for (const box of await page.getByRole("checkbox").all()) await box.check();
@@ -142,7 +144,9 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
     .getByLabel("Transaction reference")
     .fill(`QA-${crypto.randomUUID()}`);
   await page.getByRole("button", { name: /Submit reference/ }).click();
-  await expect(page.getByRole("status")).toContainText(/Manual review/i);
+  await expect(
+    page.getByRole("status").filter({ hasText: /Manual review/i }).first(),
+  ).toBeVisible();
   payment = await (await page.request.get(paymentUrl)).json();
   const adminContext = await browser.newContext(),
     admin = await adminContext.newPage();
@@ -178,12 +182,12 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
   await page.goto(`/account/chats/${chatId}`);
   await page
     .getByPlaceholder(
-      "Write to the team. Never share passwords or authentication codes.",
+      "Say something…",
     )
     .fill("QA customer message");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await expect(
-    page.getByText("QA customer message", { exact: true }),
+    page.getByRole("log", { name: "Conversation messages" }).getByText("QA customer message", { exact: true }),
   ).toBeVisible();
   await admin
     .getByRole("button", { name: "Approve availability", exact: true })
@@ -193,17 +197,17 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
   ).toBeVisible();
   await admin.goto(`/admin/chats/${chatId}`);
   await expect(
-    admin.getByText("QA customer message", { exact: true }),
+    admin.getByRole("log", { name: "Conversation messages" }).getByText("QA customer message", { exact: true }),
   ).toBeVisible();
   await admin
     .getByPlaceholder(
-      "Write to the team. Never share passwords or authentication codes.",
+      "Say something…",
     )
     .fill("QA staff reply");
   await admin
     .getByRole("button", { name: "Send message", exact: true })
     .click();
-  await expect(page.getByText("QA staff reply", { exact: true })).toBeVisible({
+  await expect(page.getByRole("log", { name: "Conversation messages" }).getByText("QA staff reply", { exact: true })).toBeVisible({
     timeout: 15000,
   });
   // Real image normalization and private storage route, using generated test pixels only.
@@ -269,14 +273,15 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
   await expect(page.getByText("Cyberpunk 2077", { exact: true })).toBeVisible();
   await page.goto(`/account/chats/${chatId}`);
   await expect(
-    page.getByText("QA customer message", { exact: true }),
+    page.getByRole("log", { name: "Conversation messages" }).getByText("QA customer message", { exact: true }),
   ).toBeVisible();
   const chat = await (
     await page.request.get(`/api/conversations/${chatId}`)
   ).json();
   expect(chat.order.status).toBe("COMPLETED");
   expect(chat.order.paymentStatus).toBe("VERIFIED");
-  expect(chat.canWrite).toBe(false);
+  // Completed orders stay open for follow-up support messages (canWriteConversation).
+  expect(chat.canWrite).toBe(true);
   expect(JSON.stringify(chat)).not.toContain("QA-NOT-REDEEMABLE");
   // Cross-customer isolation, including the actual stored image and encrypted code.
   const otherContext = await browser.newContext(),

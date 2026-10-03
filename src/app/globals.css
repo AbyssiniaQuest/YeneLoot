@@ -1204,9 +1204,9 @@ img {
   color: #fde047;
 }
 .epic-status-badge.status-not-friends {
-  background: rgba(148, 163, 184, 0.1);
-  border-color: rgba(148, 163, 184, 0.25);
-  color: #cbd5e1;
+  background: rgba(150, 155, 159, 0.1);
+  border-color: rgba(150, 155, 159, 0.25);
+  color: #d4d6d8;
 }
 .epic-status-badge.status-pending {
   background: rgba(56, 189, 248, 0.1);
@@ -1219,9 +1219,9 @@ img {
   color: #fca5a5;
 }
 .epic-status-badge.status-checking {
-  background: rgba(148, 163, 184, 0.08);
-  border-color: rgba(148, 163, 184, 0.2);
-  color: #94a3b8;
+  background: rgba(150, 155, 159, 0.08);
+  border-color: rgba(150, 155, 159, 0.2);
+  color: #a1a5ab;
 }
 .epic-status-header {
   display: flex;
@@ -1245,9 +1245,9 @@ img {
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
-  background: #1e293b;
-  color: #f8fafc;
-  border: 1px solid #334155;
+  background: #292c30;
+  color: #fafafa;
+  border: 1px solid #3f4349;
   border-radius: 6px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -1255,7 +1255,7 @@ img {
   transition: all 0.15s ease;
 }
 .epic-bot-copy-btn:hover {
-  background: #334155;
+  background: #3f4349;
 }
 .epic-quota-notice {
   display: flex;
@@ -1274,8 +1274,8 @@ img {
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
-  background: rgba(30, 41, 59, 0.5);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(34, 37, 42, 0.5);
+  border: 1px solid rgba(150, 155, 159, 0.18);
   border-radius: 10px;
   margin-bottom: 14px;
 }
@@ -1310,11 +1310,11 @@ img {
 .epic-bot-card-name {
   font-weight: 700;
   font-size: 0.92rem;
-  color: #f8fafc;
+  color: #fafafa;
 }
 .epic-bot-card-slots {
   font-size: 0.74rem;
-  color: #94a3b8;
+  color: #a1a5ab;
 }
 .epic-recommendation-box {
   display: flex;
@@ -1325,14 +1325,14 @@ img {
   border-radius: 8px;
   background: rgba(14, 165, 233, 0.08);
   border: 1px solid rgba(14, 165, 233, 0.28);
-  color: #bae6fd;
+  color: var(--accent);
   font-size: 0.82rem;
   line-height: 1.45;
 }
 .epic-recommendation-box svg {
   flex-shrink: 0;
   margin-top: 2px;
-  color: #38bdf8;
+  color: var(--accent);
 }
 .epic-bot-breakdown-list {
   display: flex;
@@ -1346,7 +1346,7 @@ img {
   justify-content: space-between;
   padding: 8px 12px;
   background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(150, 155, 159, 0.12);
   border-radius: 6px;
   font-size: 0.8rem;
 }
@@ -1368,8 +1368,8 @@ img {
   color: #fde047;
 }
 .epic-pill.pill-not-friends {
-  background: rgba(148, 163, 184, 0.2);
-  color: #cbd5e1;
+  background: rgba(150, 155, 159, 0.2);
+  color: #d4d6d8;
 }
 
 /* Executive Epic Accounts Drawer */
