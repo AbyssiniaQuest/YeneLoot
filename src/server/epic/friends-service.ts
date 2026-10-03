@@ -605,10 +605,27 @@ export async function checkCustomerFriendship(
   }
 
   // Adjust gifting quota to reflect best bot
+  let nextHours = gifting.nextAvailableSlotInHours;
+  if ((!nextHours || nextHours <= 0) && bestBot.effectiveSlots === 0) {
+    const matchingBot = state.sellerAccounts.find((a) => a.id === bestBot.botId);
+    const nextResetMs = matchingBot?.activeGifts?.reduce(
+      (min, g) => (!min || g.resetsAtMs < min ? g.resetsAtMs : min),
+      0,
+    );
+    if (nextResetMs && nextResetMs > Date.now()) {
+      nextHours = Math.max(1, Math.ceil((nextResetMs - Date.now()) / (1000 * 60 * 60)));
+    } else {
+      const tomorrowUtc = new Date();
+      tomorrowUtc.setUTCHours(24, 0, 0, 0);
+      nextHours = Math.max(1, Math.ceil((tomorrowUtc.getTime() - Date.now()) / (1000 * 60 * 60)));
+    }
+  }
+
   const adjustedGifting: GiftingQuotaStatus = {
     ...gifting,
     giftingAvailable: bestBot.effectiveSlots > 0,
     remainingSlots: bestBot.effectiveSlots,
+    nextAvailableSlotInHours: nextHours ?? null,
   };
 
   return {

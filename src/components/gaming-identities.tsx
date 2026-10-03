@@ -477,7 +477,7 @@ export function GamingIdentityFields({
               <div className="epic-quota-notice">
                 <AlertTriangle size={16} />
                 <span>
-                  Today&apos;s instant gifting slots are full. You can place your order now, and delivery will queue automatically once the daily reset clears (approx. {checkResult.gifting.nextAvailableSlotInHours}h).
+                  Today&apos;s instant gifting slots are full. You can place your order now, and delivery will queue automatically once the daily reset clears{checkResult.gifting.nextAvailableSlotInHours ? ` (approx. ${checkResult.gifting.nextAvailableSlotInHours}h)` : ""}.
                 </span>
               </div>
             )}
