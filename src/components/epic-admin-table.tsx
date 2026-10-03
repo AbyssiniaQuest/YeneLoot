@@ -230,7 +230,6 @@ export function AccountDetailDrawer({
     }
   }
 
-
   async function handleSyncFriends() {
     if (!account) return;
     setSyncingFriends(true);
@@ -300,8 +299,6 @@ export function AccountDetailDrawer({
     }
   }
 
-
-
   async function handleToggleVisibility() {
     if (!account) return;
     const nextHidden = !account.isHidden;
@@ -330,7 +327,8 @@ export function AccountDetailDrawer({
       );
       router.refresh();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Visibility update failed";
+      const msg =
+        err instanceof Error ? err.message : "Visibility update failed";
       toast.error(msg);
     } finally {
       setTogglingVisibility(false);
@@ -353,7 +351,9 @@ export function AccountDetailDrawer({
       if (onAccountRemoved) {
         onAccountRemoved(account.id);
       }
-      toast.success("Epic account removed successfully.");
+      toast.success(
+        data.message || "Epic account removed. Order history was kept.",
+      );
       onOpenChange(false);
       setConfirmRemove(false);
       router.refresh();
@@ -428,7 +428,8 @@ export function AccountDetailDrawer({
                 }}
               >
                 Region: {account.region || "GLOBAL"}
-                {account.friendsCount !== null && account.friendsCount !== undefined
+                {account.friendsCount !== null &&
+                account.friendsCount !== undefined
                   ? ` · ${account.friendsCount} Friends`
                   : ""}
                 {account.epicAccountId ? ` · ID: ${account.epicAccountId}` : ""}
@@ -745,7 +746,9 @@ export function AccountDetailDrawer({
                               {slotNum}
                             </span>
                             <div>
-                              <div style={{ fontWeight: 600, color: "#34d399" }}>
+                              <div
+                                style={{ fontWeight: 600, color: "#34d399" }}
+                              >
                                 Ready
                               </div>
                               <div
@@ -889,8 +892,8 @@ export function AccountDetailDrawer({
                     Gifting Slots Not Yet Synced
                   </div>
                   <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Click &apos;Sync Authoritative Data&apos; above to query live
-                    gifting quota and 24h active gifts from Fortnite.
+                    Click &apos;Sync Authoritative Data&apos; above to query
+                    live gifting quota and 24h active gifts from Fortnite.
                   </div>
                 </div>
               )}
@@ -1065,7 +1068,8 @@ export function AccountDetailDrawer({
                     }}
                   >
                     <span style={{ fontSize: "0.78rem", color: "#fca5a5" }}>
-                      Permanently remove {account.displayName} and clear credentials?
+                      Permanently remove {account.displayName} and clear
+                      credentials?
                     </span>
                     <div style={{ display: "flex", gap: "6px" }}>
                       <button
@@ -1117,12 +1121,14 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
     null,
   );
+  // Archived (deleted) accounts stay in the database for order history but
+  // are never listed here.
   const [accounts, setAccounts] = useState<SellerAccount[]>(
-    state.sellerAccounts,
+    state.sellerAccounts.filter((a) => !a.isDeleted),
   );
 
   useEffect(() => {
-    setAccounts(state.sellerAccounts);
+    setAccounts(state.sellerAccounts.filter((a) => !a.isDeleted));
   }, [state.sellerAccounts]);
 
   function handleAccountAdded(newAcc: SellerAccount) {
@@ -1220,7 +1226,10 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             ? {
                 ...a,
                 isHidden: nextHidden,
-                acceptNewOrders: nextHidden ? false : a.status === "ACTIVE",
+                isEnabled: !nextHidden,
+                isActive: !nextHidden,
+                acceptNewOrders: !nextHidden,
+                status: nextHidden ? "DISABLED" : "ACTIVE",
               }
             : a,
         ),
@@ -1258,7 +1267,9 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
       if (selectedAccountId === accountToRemove.id) {
         setSelectedAccountId(null);
       }
-      toast.success("Epic account removed successfully.");
+      toast.success(
+        data.message || "Epic account removed. Order history was kept.",
+      );
       setAccountToRemove(null);
       router.refresh();
     } catch (err) {
@@ -1284,7 +1295,10 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
           ? {
               ...a,
               isHidden: nextHidden,
-              acceptNewOrders: nextHidden ? false : a.status === "ACTIVE",
+              isEnabled: !nextHidden,
+              isActive: !nextHidden,
+              acceptNewOrders: !nextHidden,
+              status: nextHidden ? "DISABLED" : "ACTIVE",
             }
           : a,
       ),
@@ -1420,6 +1434,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
               return (
                 <tr
                   key={a.id}
+                  className="epic-row"
                   onClick={() => setSelectedAccountId(a.id)}
                   tabIndex={0}
                   role="button"
@@ -1430,7 +1445,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                   }}
                 >
                   {/* Column 1: Epic Account */}
-                  <td>
+                  <td className="epic-cell epic-cell-account">
                     <div
                       style={{
                         display: "flex",
@@ -1474,7 +1489,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                   </td>
 
                   {/* Column 2: Live Gifting Allowance (Simple & Professional Visual Bar) */}
-                  <td>
+                  <td className="epic-cell" data-label="Live Gifting Slots">
                     <div
                       style={{
                         display: "flex",
@@ -1615,7 +1630,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                   </td>
 
                   {/* Column 3: Live V-Bucks Balance */}
-                  <td>
+                  <td className="epic-cell" data-label="Live V-Bucks Balance">
                     <div
                       style={{
                         fontSize: "0.95rem",
@@ -1631,8 +1646,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                       }}
                     >
                       <Coins size={14} />
-                      {a.vbucksBalance !== null &&
-                      a.vbucksBalance !== undefined
+                      {a.vbucksBalance !== null && a.vbucksBalance !== undefined
                         ? `${a.vbucksBalance.toLocaleString()} V-Bucks`
                         : "— Not synced"}
                     </div>
@@ -1650,17 +1664,10 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                   </td>
 
                   {/* Column 4: Status & Actions */}
-                  <td style={{ textAlign: "right" }}>
-                    <div
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        justifyContent: "flex-end",
-                      }}
-                    >
+                  <td className="epic-cell epic-cell-actions">
+                    <div className="epic-actions">
                       <span
-                        className={`status-badge ${
+                        className={`epic-status status-badge ${
                           a.isHidden
                             ? "status-pending"
                             : a.status === "ACTIVE"
@@ -1689,13 +1696,13 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                             ? "Hidden from customers. Click to show to customers during checkout."
                             : "Visible to customers. Click to hide from customers during checkout."
                         }
+                        className="epic-action-btn epic-action-icon"
+                        aria-label={
+                          a.isHidden
+                            ? "Show account to customers"
+                            : "Hide account from customers"
+                        }
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "28px",
-                          height: "28px",
-                          borderRadius: "6px",
                           border: a.isHidden
                             ? "1px solid rgba(245, 158, 11, 0.4)"
                             : "1px solid rgba(148, 163, 184, 0.2)",
@@ -1705,7 +1712,6 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                           color: a.isHidden ? "#fbbf24" : "#94a3b8",
                           cursor:
                             togglingVisibilityId === a.id ? "wait" : "pointer",
-                          transition: "all 0.15s ease",
                         }}
                       >
                         {a.isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -1720,19 +1726,12 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                           handleSyncAccount(a.id);
                         }}
                         title="Sync authoritative V-Bucks & gifting quota from Epic Games"
+                        className="epic-action-btn epic-action-sync"
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
                           background: "rgba(16, 185, 129, 0.15)",
                           border: "1px solid rgba(16, 185, 129, 0.35)",
                           color: "#34d399",
-                          padding: "4px 8px",
-                          borderRadius: "6px",
-                          fontSize: "0.75rem",
-                          fontWeight: 600,
                           cursor: isSyncing ? "wait" : "pointer",
-                          transition: "all 0.15s ease",
                         }}
                       >
                         <RefreshCw
@@ -1750,18 +1749,13 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                           setAccountToRemove(a);
                         }}
                         title="Remove account from Epic accounts list"
+                        className="epic-action-btn epic-action-icon"
+                        aria-label="Remove Epic account"
                         style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "28px",
-                          height: "28px",
-                          borderRadius: "6px",
                           border: "1px solid rgba(239, 68, 68, 0.3)",
                           background: "rgba(239, 68, 68, 0.1)",
                           color: "#f87171",
                           cursor: "pointer",
-                          transition: "all 0.15s ease",
                         }}
                       >
                         <Trash2 size={14} />
@@ -1769,15 +1763,10 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
 
                       {/* Details Link */}
                       <span
+                        className="epic-action-btn epic-action-details"
                         style={{
-                          fontSize: "0.78rem",
-                          fontWeight: 600,
                           color: "#60a5fa",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "2px",
                           cursor: "pointer",
-                          marginLeft: "2px",
                         }}
                       >
                         Details
@@ -1888,8 +1877,9 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
               <strong style={{ color: "#f8fafc" }}>
                 {accountToRemove?.displayName}
               </strong>
-              ? This will permanently delete this bot account, clear its
-              credentials, and remove it from order fulfillment.
+              ? Its login credentials will be cleared and it will be removed
+              from the accounts list, checkout, and order fulfillment. Past
+              orders and friendship history are kept.
             </DialogPrimitive.Description>
 
             <div
@@ -1901,6 +1891,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             >
               <button
                 type="button"
+                className="epic-confirm-btn"
                 disabled={removingAccount}
                 onClick={() => setAccountToRemove(null)}
                 style={{
@@ -1918,6 +1909,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
               </button>
               <button
                 type="button"
+                className="epic-confirm-btn"
                 disabled={removingAccount}
                 onClick={handleConfirmRemove}
                 style={{

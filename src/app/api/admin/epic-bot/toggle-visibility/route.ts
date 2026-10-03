@@ -23,10 +23,20 @@ export async function POST(request: Request) {
       admin.id,
     );
 
+    // Return only what the admin UI needs; never echo device credentials.
     return Response.json(
       {
         ok: true,
-        account,
+        account: {
+          id: account.id,
+          displayName: account.displayName,
+          isHidden: account.isHidden,
+          isEnabled: account.isEnabled,
+          isActive: account.isActive,
+          isPrimary: account.isPrimary,
+          status: account.status,
+          acceptNewOrders: account.acceptNewOrders,
+        },
         message: input.isHidden
           ? `${account.displayName} is now hidden from customers.`
           : `${account.displayName} is now visible to customers.`,

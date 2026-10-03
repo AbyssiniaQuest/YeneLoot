@@ -6,6 +6,7 @@ import {
 } from "./auth-client";
 import { mutateState, readOperationalState } from "@/server/repository";
 import type { SellerAccount } from "@/lib/types";
+import { isLiveSellerAccount, sellerNotes } from "@/lib/epic-accounts";
 
 export type VbucksSyncResult = {
   vbucks: number | null;
@@ -48,24 +49,25 @@ export async function queryFortniteProfileAndGifting(
   sellerAccountIdOrEpicId?: string,
 ): Promise<AccountSyncMetrics> {
   const state = await readOperationalState();
+  const accounts = state.sellerAccounts.filter(isLiveSellerAccount);
   const account = sellerAccountIdOrEpicId
-    ? state.sellerAccounts.find(
+    ? accounts.find(
         (a) =>
           a.id === sellerAccountIdOrEpicId ||
           a.epicAccountId === sellerAccountIdOrEpicId ||
           a.accountReference === sellerAccountIdOrEpicId ||
           a.displayName.toLowerCase() === sellerAccountIdOrEpicId.toLowerCase(),
       )
-    : state.sellerAccounts.find(
+    : accounts.find(
         (a) =>
           a.isPrimary &&
           a.isEnabled &&
           (a.epicAccountId || a.accountReference),
       ) ||
-      state.sellerAccounts.find(
+      accounts.find(
         (a) => a.isEnabled && (a.epicAccountId || a.accountReference),
       ) ||
-      state.sellerAccounts.find((a) => a.epicAccountId || a.accountReference);
+      accounts.find((a) => a.epicAccountId || a.accountReference);
 
   const creds = await getResolvedEpicBotCredentials(
     account?.id || account?.epicAccountId || sellerAccountIdOrEpicId,
@@ -304,11 +306,12 @@ export async function syncAndPersistVbucks(
   sellerAccountId?: string,
 ): Promise<VbucksSyncResult> {
   const state = await readOperationalState();
+  const liveAccounts = state.sellerAccounts.filter(isLiveSellerAccount);
   const account = sellerAccountId
-    ? state.sellerAccounts.find((a) => a.id === sellerAccountId)
-    : state.sellerAccounts.find(
+    ? liveAccounts.find((a) => a.id === sellerAccountId)
+    : liveAccounts.find(
         (a) => a.isPrimary && a.isEnabled && a.epicAccountId,
-      ) || state.sellerAccounts.find((a) => a.epicAccountId);
+      ) || liveAccounts.find((a) => a.epicAccountId);
 
   const epicAccountId = account?.epicAccountId;
   const result = await queryFortniteProfileAndGifting(
@@ -330,20 +333,7 @@ export async function syncAndPersistVbucks(
       target.nextRecoveryText = result.nextRecoveryText;
       target.giftingSyncedAt = result.syncedAt;
       target.lastCheckedAt = result.syncedAt;
-      target.notes = JSON.stringify({
-        epicAccountId: target.epicAccountId || target.accountReference,
-        deviceId: target.deviceId,
-        secret: target.secret,
-        launcherAuth: target.launcherAuth,
-        vbucksBalance: target.vbucksBalance,
-        vbucksSyncedAt: target.vbucksSyncedAt,
-        availableSlots: target.availableSlots,
-        usedSlots: target.usedSlots,
-        giftingSyncedAt: target.giftingSyncedAt,
-        nextRecoveryText: target.nextRecoveryText,
-        friendsCount: target.friendsCount,
-        isHidden: target.isHidden,
-      });
+      target.notes = sellerNotes(target);
     }
   });
 
@@ -383,10 +373,11 @@ export async function syncAccountAllMetrics(
   const state = await readOperationalState();
   const account = state.sellerAccounts.find(
     (a) =>
-      a.id === sellerAccountId ||
-      a.epicAccountId === sellerAccountId ||
-      a.accountReference === sellerAccountId ||
-      a.displayName.toLowerCase() === sellerAccountId.toLowerCase(),
+      isLiveSellerAccount(a) &&
+      (a.id === sellerAccountId ||
+        a.epicAccountId === sellerAccountId ||
+        a.accountReference === sellerAccountId ||
+        a.displayName.toLowerCase() === sellerAccountId.toLowerCase()),
   );
   if (!account) {
     throw new Error(`Epic account not found for "${sellerAccountId}".`);
@@ -420,25 +411,15 @@ export async function syncAccountAllMetrics(
       target.friendsCount = friendsCount;
       target.lastCheckedAt = profile.syncedAt;
       target.updatedAt = profile.syncedAt;
-      target.status = "ACTIVE";
-      target.isEnabled = true;
-      target.isActive = true;
+      // A successful sync re-activates an account, but never one an admin
+      // hid or archived (that would silently undo the Eye toggle).
+      if (!target.isHidden && !target.isDeleted) {
+        target.status = "ACTIVE";
+        target.isEnabled = true;
+        target.isActive = true;
+      }
       target.activeGifts = profile.activeGifts || null;
-      target.notes = JSON.stringify({
-        epicAccountId: target.epicAccountId || target.accountReference,
-        deviceId: target.deviceId,
-        secret: target.secret,
-        launcherAuth: target.launcherAuth,
-        vbucksBalance: target.vbucksBalance,
-        vbucksSyncedAt: target.vbucksSyncedAt,
-        availableSlots: target.availableSlots,
-        usedSlots: target.usedSlots,
-        giftingSyncedAt: target.giftingSyncedAt,
-        nextRecoveryText: target.nextRecoveryText,
-        friendsCount: target.friendsCount,
-        activeGifts: target.activeGifts,
-        isHidden: target.isHidden,
-      });
+      target.notes = sellerNotes(target);
     }
   });
 
@@ -499,6 +480,7 @@ export async function disconnectAccount(
       target.epicAccountId = null;
       target.deviceId = null;
       target.secret = null;
+      target.launcherAuth = null;
       target.vbucksBalance = null;
       target.vbucksSyncedAt = null;
       target.availableSlots = null;
@@ -508,6 +490,9 @@ export async function disconnectAccount(
       target.acceptNewOrders = false;
       target.isPrimary = false;
       target.updatedAt = new Date().toISOString();
+      // Credentials live in `notes` in hosted mode; without rewriting it the
+      // old device secret would be restored on the next state read.
+      target.notes = sellerNotes(target);
 
       s.auditLogs.push({
         id: crypto.randomUUID(),
@@ -523,8 +508,24 @@ export async function disconnectAccount(
   });
 }
 
+/** The account that should become primary when the current one goes away. */
+function nextPrimary(accounts: SellerAccount[], excludeId: string) {
+  const candidates = accounts.filter(
+    (a) => a.id !== excludeId && isLiveSellerAccount(a),
+  );
+  return (
+    candidates.find((a) => a.isEnabled && a.status === "ACTIVE") ||
+    candidates.find((a) => a.isEnabled) ||
+    null
+  );
+}
+
 /**
  * Toggles whether an Epic account is hidden from customers during checkout and friendship verification.
+ *
+ * The hosted table has no `isHidden` column, so hiding is expressed through the
+ * persisted columns every customer-facing filter already checks (`isEnabled`,
+ * `status`, `acceptNewOrders`) and mirrored in `notes` so it survives reloads.
  */
 export async function toggleAccountVisibility(
   sellerAccountId: string,
@@ -534,24 +535,42 @@ export async function toggleAccountVisibility(
   let updatedAccount: SellerAccount | null = null;
   await mutateState((s) => {
     const target = s.sellerAccounts.find((a) => a.id === sellerAccountId);
-    if (!target) {
+    if (!target || target.isDeleted) {
       throw new Error(`Seller account ${sellerAccountId} not found.`);
     }
     const beforeJson = {
       id: target.id,
       displayName: target.displayName,
       isHidden: target.isHidden,
+      isEnabled: target.isEnabled,
+      status: target.status,
       acceptNewOrders: target.acceptNewOrders,
     };
 
     target.isHidden = isHidden;
-    // When hidden, disallow customer order assignment
-    if (isHidden) {
-      target.acceptNewOrders = false;
-    } else if (target.status === "ACTIVE") {
-      target.acceptNewOrders = true;
+    target.isEnabled = !isHidden;
+    target.isActive = !isHidden;
+    target.acceptNewOrders = !isHidden;
+    target.status = isHidden ? "DISABLED" : "ACTIVE";
+
+    if (isHidden && target.isPrimary) {
+      // A primary account must stay enabled, so hand the role to another bot.
+      const successor = nextPrimary(s.sellerAccounts, target.id);
+      if (successor) {
+        successor.isPrimary = true;
+        target.isPrimary = false;
+      }
+    } else if (
+      !isHidden &&
+      !s.sellerAccounts.some(
+        (a) => a.id !== target.id && a.isPrimary && isLiveSellerAccount(a),
+      )
+    ) {
+      target.isPrimary = true;
     }
+
     target.updatedAt = new Date().toISOString();
+    target.notes = sellerNotes(target);
     updatedAccount = { ...target };
 
     s.auditLogs.push({
@@ -563,6 +582,8 @@ export async function toggleAccountVisibility(
       beforeJson,
       afterJson: {
         isHidden: target.isHidden,
+        isEnabled: target.isEnabled,
+        status: target.status,
         acceptNewOrders: target.acceptNewOrders,
       },
       createdAt: target.updatedAt,
@@ -576,7 +597,13 @@ export async function toggleAccountVisibility(
 }
 
 /**
- * Removes an Epic bot account entirely from the seller accounts list and clears its credentials cache.
+ * Removes an Epic bot account from the admin list and from customer checkout.
+ *
+ * Orders, friend requests and assignment history reference the account row
+ * (foreign keys in the database), so the row is never hard-deleted. It is
+ * archived instead: disabled, stripped of credentials, flagged `isDeleted`
+ * and filtered out of every admin and customer list. Past orders keep
+ * showing the seller name.
  */
 export async function removeEpicAccount(
   sellerAccountId: string,
@@ -589,23 +616,50 @@ export async function removeEpicAccount(
     if (!target) {
       throw new Error(`Seller account ${sellerAccountId} not found.`);
     }
+    if (target.isDeleted) return; // already archived
 
     if (creds.accountId && target.epicAccountId === creds.accountId) {
       setInMemoryBotCredentials(null);
     }
     epicAuthClient.clearCache(target.epicAccountId || undefined);
+    if (target.accountReference)
+      epicAuthClient.clearCache(target.accountReference);
 
     const beforeJson = {
       id: target.id,
       displayName: target.displayName,
       epicAccountId: target.epicAccountId,
     };
+    const wasPrimary = target.isPrimary;
+    const now = new Date().toISOString();
 
-    s.sellerAccounts = s.sellerAccounts.filter((a) => a.id !== sellerAccountId);
+    target.isDeleted = true;
+    target.isHidden = true;
+    target.status = "DISABLED";
+    target.isEnabled = false;
+    target.isActive = false;
+    target.acceptNewOrders = false;
+    target.isPrimary = false;
+    target.epicAccountId = null;
+    target.accountReference = null;
+    target.deviceId = null;
+    target.secret = null;
+    target.launcherAuth = null;
+    target.vbucksBalance = null;
+    target.vbucksSyncedAt = null;
+    target.availableSlots = null;
+    target.usedSlots = null;
+    target.giftingSyncedAt = null;
+    target.nextRecoveryText = null;
+    target.friendsCount = null;
+    target.activeGifts = null;
+    target.updatedAt = now;
+    target.notes = sellerNotes(target);
 
-    // If the removed account was primary, elect the first remaining account as primary
-    if (target.isPrimary && s.sellerAccounts.length > 0) {
-      s.sellerAccounts[0].isPrimary = true;
+    // If the removed account was primary, elect the first remaining active account
+    if (wasPrimary) {
+      const successor = nextPrimary(s.sellerAccounts, target.id);
+      if (successor) successor.isPrimary = true;
     }
 
     s.auditLogs.push({
@@ -615,9 +669,8 @@ export async function removeEpicAccount(
       entityType: "sellerAccounts",
       entityId: target.id,
       beforeJson,
-      afterJson: { removed: true },
-      createdAt: new Date().toISOString(),
+      afterJson: { removed: true, archived: true },
+      createdAt: now,
     });
   });
 }
-

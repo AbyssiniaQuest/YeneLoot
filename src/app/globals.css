@@ -1469,4 +1469,134 @@ img {
   border-bottom: none;
 }
 
+/* Epic accounts: action buttons (desktop sizes; mobile raises them to 40px) */
+.epic-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.epic-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+.epic-action-icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.epic-action-sync {
+  padding: 4px 8px;
+}
+.epic-action-details {
+  font-size: 0.78rem;
+  gap: 2px;
+  margin-left: 2px;
+}
+.epic-cell-actions {
+  text-align: right;
+}
+.epic-confirm-btn {
+  min-height: 40px;
+}
+
+@media (max-width: 720px) {
+  .epic-table-wrapper {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+  .epic-table,
+  .epic-table tbody,
+  .epic-table tr,
+  .epic-table td {
+    display: block;
+    width: 100%;
+  }
+  .epic-table thead {
+    display: none;
+  }
+  .epic-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+  .epic-table tbody tr.epic-row {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 14px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .epic-table td.epic-cell {
+    padding: 8px 0;
+    border-bottom: 0;
+    min-width: 0;
+  }
+  .epic-table td.epic-cell > div {
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  .epic-table td.epic-cell[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .epic-table td.epic-cell-actions {
+    margin-top: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    text-align: left;
+  }
+  .epic-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .epic-actions .epic-status {
+    flex: 1 0 100%;
+    width: fit-content;
+    flex-basis: 100%;
+    margin-bottom: 2px;
+  }
+  .epic-action-btn {
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 0.85rem;
+    border-radius: 8px;
+  }
+  .epic-action-icon {
+    width: 44px;
+    height: 44px;
+  }
+  .epic-action-sync {
+    padding: 8px 14px;
+    gap: 6px;
+  }
+  .epic-action-details {
+    padding: 8px 6px;
+    margin-left: auto;
+    gap: 4px;
+  }
+  .epic-confirm-btn {
+    min-height: 44px;
+  }
+  .drawer-content {
+    max-width: 100vw;
+    border-left: 0;
+  }
+}
+
 

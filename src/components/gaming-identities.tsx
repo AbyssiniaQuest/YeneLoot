@@ -115,6 +115,7 @@ export function GamingIdentityFields({
 
   const [checkResult, setCheckResult] = useState<FriendshipCheckState | null>(null);
   const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const [copiedBot, setCopiedBot] = useState<string | null>(null);
 
   useEffect(() => {
@@ -122,37 +123,57 @@ export function GamingIdentityFields({
     if (trimmed.length < 3) {
       const resetTimer = setTimeout(() => {
         setCheckResult(null);
+        setCheckError(null);
         setChecking(false);
         onFriendshipCheck?.(null, null);
       }, 0);
       return () => clearTimeout(resetTimer);
     }
 
+    // A newer keystroke cancels the previous lookup so a slow, stale answer
+    // can never overwrite the badge for the name currently typed.
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setChecking(true);
+      setCheckError(null);
       try {
         const res = await fetch("/api/epic/check-friendship", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ customerEpicUsername: trimmed }),
+          signal: controller.signal,
         });
         if (res.ok) {
           const data = await res.json();
           setCheckResult(data);
           onFriendshipCheck?.(data.status ?? null, data.bestBot ?? null);
         } else {
+          const data = await res.json().catch(() => null);
           setCheckResult(null);
+          setCheckError(
+            typeof data?.error === "string"
+              ? data.error
+              : "We could not verify your Epic friendship right now. You can still place your order.",
+          );
           onFriendshipCheck?.(null, null);
         }
-      } catch {
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        void error;
         setCheckResult(null);
+        setCheckError(
+          "We could not reach the friendship checker. Check your connection; you can still place your order.",
+        );
         onFriendshipCheck?.(null, null);
       } finally {
-        setChecking(false);
+        if (!controller.signal.aborted) setChecking(false);
       }
     }, 400);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [epic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCopyBot = (botName: string) => {
@@ -246,6 +267,16 @@ export function GamingIdentityFields({
         </div>
       )}
 
+      {!checking && checkError && !checkResult && (
+        <div className="epic-status-badge status-not-found" role="status">
+          <div className="epic-status-header">
+            <AlertCircle size={16} />
+            <span>Friendship check unavailable</span>
+          </div>
+          <p>{checkError}</p>
+        </div>
+      )}
+
       {!checking && checkResult && (
         <>
           {checkResult.status === "ELIGIBLE" && (
@@ -268,7 +299,7 @@ export function GamingIdentityFields({
                   {checkResult.bestBot?.effectiveSlots === 0 ||
                   (checkResult.gifting && !checkResult.gifting.giftingAvailable)
                     ? `Verified Friend with ${checkResult.bestBot?.botUsername || checkResult.botUsername} — Daily slots limit reached`
-                    : `Friends for ${checkResult.elapsedHours} hours (48h passed) — Ready for immediate delivery!`}
+                    : `You are already friends with ${checkResult.bestBot?.botUsername || checkResult.botUsername}! Ready for immediate delivery.`}
                 </span>
               </div>
               <p>
@@ -276,7 +307,7 @@ export function GamingIdentityFields({
                 (checkResult.gifting && !checkResult.gifting.giftingAvailable)
                   ? checkResult.message ||
                     "Today's 5/5 instant gift slots are currently full. You can place your order now, and delivery will queue automatically once the daily reset clears."
-                  : "You meet all Epic Games gifting requirements. Your items will be gifted as soon as payment is confirmed."}
+                  : `You meet all Epic Games gifting requirements (friends for ${checkResult.elapsedHours ?? 48}h). Your items will be gifted as soon as payment is confirmed.`}
               </p>
             </div>
           )}
@@ -339,6 +370,19 @@ export function GamingIdentityFields({
             </div>
           )}
 
+          {checkResult.status === "SERVICE_UNAVAILABLE" && (
+            <div className="epic-status-badge status-not-found" role="status">
+              <div className="epic-status-header">
+                <AlertCircle size={16} />
+                <span>Friendship check unavailable</span>
+              </div>
+              <p>
+                {checkResult.message ||
+                  "We could not verify your friendship right now. You can still place your order."}
+              </p>
+            </div>
+          )}
+
           {checkResult.status === "USER_NOT_FOUND" && (
             <div className="epic-status-badge status-not-found">
               <div className="epic-status-header">
@@ -352,7 +396,8 @@ export function GamingIdentityFields({
           )}
 
           {/* Truthful Multi-Bot Recommendation Notice (Never falsely claims instant delivery for unadded bots) */}
-          {checkResult.recommendation && (
+          {checkResult.recommendation &&
+            checkResult.status !== "SERVICE_UNAVAILABLE" && (
             <div className="epic-recommendation-box">
               <AlertCircle size={16} />
               <span>{checkResult.recommendation}</span>

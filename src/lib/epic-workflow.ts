@@ -85,6 +85,7 @@ export function sellerAvailable(a: SellerAccount, region: string | null) {
   return (
     a.isEnabled &&
     !a.isHidden &&
+    !a.isDeleted &&
     a.status === "ACTIVE" &&
     a.acceptNewOrders &&
     (!a.region ||

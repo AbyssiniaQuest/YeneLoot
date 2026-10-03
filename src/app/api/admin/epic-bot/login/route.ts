@@ -81,15 +81,16 @@ export async function POST(request: Request) {
     const saved = await mutateState((s) => {
       const now = new Date().toISOString();
 
+      // Archived (soft-deleted) accounts are ignored so re-adding a removed
+      // Epic account creates a fresh record instead of reviving old history.
+      const liveAccounts = s.sellerAccounts.filter((a) => !a.isDeleted);
       const existing = accountId
-        ? s.sellerAccounts.find((a) => a.epicAccountId === accountId)
-        : s.sellerAccounts.find(
+        ? liveAccounts.find((a) => a.epicAccountId === accountId)
+        : liveAccounts.find(
             (a) => a.displayName.toLowerCase() === displayName.toLowerCase(),
           );
 
-      const hasPrimary = s.sellerAccounts.some(
-        (a) => a.isPrimary && a.isEnabled,
-      );
+      const hasPrimary = liveAccounts.some((a) => a.isPrimary && a.isEnabled);
 
       if (existing) {
         existing.displayName = displayName;
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
         if (deviceId) existing.deviceId = deviceId;
         if (secret) existing.secret = secret;
         if (launcherAuth) existing.launcherAuth = launcherAuth;
+        existing.isHidden = false;
         existing.isEnabled = true;
         existing.isActive = true;
         existing.status = "ACTIVE";
@@ -117,6 +119,8 @@ export async function POST(request: Request) {
         if (deviceId) meta.deviceId = deviceId;
         if (secret) meta.secret = secret;
         if (launcherAuth) meta.launcherAuth = launcherAuth;
+        meta.isHidden = false;
+        meta.isDeleted = false;
         existing.notes = JSON.stringify(meta);
 
         s.auditLogs.push({
@@ -152,6 +156,7 @@ export async function POST(request: Request) {
         friendsCount: 0,
         activeGifts: null,
         isHidden: false,
+        isDeleted: false,
       };
 
       const newAccount: SellerAccount = {

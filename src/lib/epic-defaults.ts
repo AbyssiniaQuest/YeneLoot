@@ -112,6 +112,7 @@ export function upgradeEpicState(state: State): State {
     lastCheckedAt: a.lastCheckedAt ?? null,
     acceptNewOrders: a.acceptNewOrders ?? true,
     isHidden: a.isHidden ?? false,
+    isDeleted: a.isDeleted ?? false,
   }));
   for (const o of state.orders) {
     if (!state.orderRequirements.some((r) => r.orderId === o.id))

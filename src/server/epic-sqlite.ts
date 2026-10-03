@@ -184,7 +184,7 @@ export function migrateNullableSellerMetadata(db: DatabaseSync) {
 
 // Upgrade SQLite schema to support multi-account credentials and live sync columns
 export function migrateSellerBotColumns(db: DatabaseSync) {
-  const version = "epic-seller-bot-columns-v3";
+  const version = "epic-seller-bot-columns-v4";
   if (
     db
       .prepare("SELECT version FROM schema_migrations WHERE version=?")
@@ -217,6 +217,7 @@ export function migrateSellerBotColumns(db: DatabaseSync) {
         { name: "nextRecoveryText", type: "TEXT" },
         { name: "friendsCount", type: "INTEGER" },
         { name: "isHidden", type: "INTEGER CHECK(isHidden IN (0,1))" },
+        { name: "isDeleted", type: "INTEGER CHECK(isDeleted IN (0,1))" },
       ];
 
       for (const col of columnsToAdd) {

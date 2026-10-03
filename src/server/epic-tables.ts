@@ -55,7 +55,7 @@ export const epicTables: EpicTable[] = [
         "isEnabled isActive isPrimary acceptNewOrders",
         "boolean",
       ),
-      ...fields("isHidden", "boolean", true),
+      ...fields("isHidden isDeleted", "boolean", true),
       ...fields("priority", "integer"),
       ...fields(
         "vbucksBalance availableSlots usedSlots friendsCount",

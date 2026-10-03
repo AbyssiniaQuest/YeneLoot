@@ -238,6 +238,12 @@ export async function mutateState<T>(
           code: commit.error.code,
           message: commit.error.message,
         });
+        // A removed row that orders or requests still point at. Records with
+        // history must be archived (soft-deleted), not hard-deleted.
+        if (commit.error.code === "23503")
+          throw new Error(
+            "This record is still referenced by existing orders or requests, so it cannot be permanently deleted. Archive or hide it instead.",
+          );
         throw new Error("Database update failed");
       }
       if (commit.data === true) {

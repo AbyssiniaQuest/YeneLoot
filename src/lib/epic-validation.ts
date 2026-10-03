@@ -71,6 +71,7 @@ export const sellerSchema = z
     nextRecoveryText: text.nullable().optional(),
     friendsCount: z.number().int().min(0).nullable().optional(),
     isHidden: z.boolean().nullable().optional(),
+    isDeleted: z.boolean().nullable().optional(),
   })
   .strict();
 export const requirementSchema = z

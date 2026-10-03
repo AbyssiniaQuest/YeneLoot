@@ -317,7 +317,7 @@ export function Dashboard({ state: s }: { state: State }) {
         </div>
         <div className="panel">
           <h2>Seller gift activity · last 24 hours</h2>
-          {s.sellerAccounts.map((a) => {
+          {s.sellerAccounts.filter((a) => !a.isDeleted).map((a) => {
             const count = s.giftFulfillments.filter(
               (g) =>
                 g.sellerAccountId === a.id &&
@@ -951,7 +951,7 @@ export function FortniteAdmin({ state: s }: { state: State }) {
       </div>
       <div className="panel">
         <h2>Gift activity</h2>
-        {s.sellerAccounts.map((a) => {
+        {s.sellerAccounts.filter((a) => !a.isDeleted).map((a) => {
           const gifts = s.giftFulfillments.filter(
             (g) => g.sellerAccountId === a.id,
           );

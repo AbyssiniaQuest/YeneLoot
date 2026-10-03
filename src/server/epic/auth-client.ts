@@ -65,6 +65,7 @@ export function getEpicBotCredentials(state?: {
     isPrimary?: boolean;
     isEnabled?: boolean;
     isActive?: boolean;
+    isDeleted?: boolean | null;
     epicAccountId?: string | null;
     accountReference?: string | null;
     deviceId?: string | null;
@@ -97,6 +98,7 @@ export function getEpicBotCredentials(state?: {
   if (!accountId || !deviceId || !secret) {
     if (state?.sellerAccounts && state.sellerAccounts.length > 0) {
       for (const a of state.sellerAccounts) {
+        if (a.isDeleted) continue;
         if ((!a.deviceId || !a.secret) && a.notes) {
           try {
             const meta = JSON.parse(a.notes);
@@ -110,8 +112,9 @@ export function getEpicBotCredentials(state?: {
         }
       }
 
+      const usable = state.sellerAccounts.filter((a) => !a.isDeleted);
       const candidate =
-        state.sellerAccounts.find(
+        usable.find(
           (a) =>
             a.isPrimary &&
             a.isEnabled &&
@@ -119,14 +122,14 @@ export function getEpicBotCredentials(state?: {
             a.deviceId &&
             a.secret,
         ) ||
-        state.sellerAccounts.find(
+        usable.find(
           (a) =>
             a.isEnabled &&
             (a.epicAccountId || a.accountReference) &&
             a.deviceId &&
             a.secret,
         ) ||
-        state.sellerAccounts.find(
+        usable.find(
           (a) =>
             (a.epicAccountId || a.accountReference) &&
             a.deviceId &&
@@ -172,11 +175,12 @@ export async function getResolvedEpicBotCredentials(
     if (targetAccountIdentifier) {
       const target = state.sellerAccounts.find(
         (a) =>
-          a.id === targetAccountIdentifier ||
+          !a.isDeleted &&
+          (a.id === targetAccountIdentifier ||
           a.epicAccountId === targetAccountIdentifier ||
           a.accountReference === targetAccountIdentifier ||
           a.displayName?.toLowerCase() ===
-            targetAccountIdentifier.toLowerCase(),
+            targetAccountIdentifier.toLowerCase()),
       );
       if (target && (!target.deviceId || !target.secret) && target.notes) {
         try {

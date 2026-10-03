@@ -21,7 +21,8 @@ export async function POST(request: Request) {
     return Response.json(
       {
         ok: true,
-        message: "Epic account removed successfully.",
+        message:
+          "Epic account removed. It is hidden from admin and customers; past orders keep their history.",
       },
       { headers: { "Cache-Control": "no-store" } },
     );

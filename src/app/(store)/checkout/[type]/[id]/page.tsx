@@ -9,6 +9,7 @@ import { CheckoutForm } from "@/components/checkout";
 import { ProductArt } from "@/components/store";
 import { etb, label } from "@/lib/utils";
 import { currentCustomer } from "@/server/customer-auth";
+import { isCustomerVisibleBot } from "@/lib/epic-accounts";
 export const metadata = {
   title: "Checkout",
   robots: { index: false, follow: false },
@@ -49,14 +50,11 @@ export default async function Checkout({
       redirect(`/account/orders/${pendingOrder.id}/payment`);
     }
   }
+  // Strictly the bots customers may add: enabled, ACTIVE, accepting orders and
+  // neither hidden nor archived. Toggling the Eye in admin flips these columns,
+  // so the bot appears or disappears here on the next page load.
   const activeBots = s.sellerAccounts
-    .filter(
-      (a) =>
-        a.isEnabled &&
-        !a.isHidden &&
-        (a.status === "ACTIVE" || a.isActive) &&
-        a.acceptNewOrders !== false,
-    )
+    .filter(isCustomerVisibleBot)
     .map((a) => ({
       id: a.id,
       label: a.label,

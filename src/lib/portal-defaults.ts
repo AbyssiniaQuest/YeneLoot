@@ -42,7 +42,7 @@ export function upgradePortalState(s: State): State {
 
   // Unpack persisted bot metadata from seller account notes
   for (const acc of s.sellerAccounts ?? []) {
-    if (acc.notes && (!acc.deviceId || !acc.secret || acc.vbucksBalance == null)) {
+    if (acc.notes) {
       try {
         const meta = JSON.parse(acc.notes);
         if (typeof meta === "object" && meta !== null) {
@@ -59,6 +59,8 @@ export function upgradePortalState(s: State): State {
           acc.friendsCount ??= meta.friendsCount;
           acc.activeGifts ??= meta.activeGifts;
           if (meta.isHidden !== undefined) acc.isHidden ??= meta.isHidden;
+          // `notes` is the only persisted home for these flags in hosted mode.
+          if (meta.isDeleted === true) acc.isDeleted = true;
         }
       } catch {}
     }

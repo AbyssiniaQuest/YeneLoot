@@ -6,6 +6,7 @@ import {
   getResolvedEpicBotCredentials,
 } from "./auth-client";
 import { getDailyGiftingQuota, type GiftingQuotaStatus } from "./quota-tracker";
+import { isCustomerVisibleBot, isLiveSellerAccount } from "@/lib/epic-accounts";
 
 export type FriendshipStatus =
   | "ELIGIBLE"
@@ -131,6 +132,35 @@ export async function autoAcceptFriendRequest(
 }
 
 /**
+ * Resolves a customer's Epic name using each connected bot in turn. A single
+ * bot with revoked device credentials must not break the whole check, and a
+ * definitive "not found" from Epic is returned as soon as any bot gets one.
+ */
+async function lookupCustomerAccount(
+  username: string,
+  botIds: string[],
+): Promise<
+  | { unavailable: false; account: { accountId: string; displayName: string } | null }
+  | { unavailable: true }
+> {
+  const attempts: Array<string | undefined> = [...botIds.slice(0, 4), undefined];
+  for (const target of attempts) {
+    try {
+      return {
+        unavailable: false,
+        account: await resolveEpicAccount(username, target),
+      };
+    } catch (error) {
+      console.warn("Epic customer lookup failed for one bot", {
+        target: target ?? "default",
+        message: error instanceof Error ? error.message.slice(0, 120) : "error",
+      });
+    }
+  }
+  return { unavailable: true };
+}
+
+/**
  * Verifies live friendship between customer and YeneLoot Bot and calculates 48-hour eligibility.
  */
 export async function checkCustomerFriendship(
@@ -140,15 +170,37 @@ export async function checkCustomerFriendship(
   const creds = getEpicBotCredentials(state);
   const gifting = await getDailyGiftingQuota();
 
+  // Archived (deleted) accounts never take part; hidden, paused or disabled
+  // ones are not offered to customers but may still be used for name lookups.
+  const liveBots = state.sellerAccounts.filter(isLiveSellerAccount);
+  const activeSellerBots = liveBots.filter(isCustomerVisibleBot);
+
   const fallbackBotUsername =
+    activeSellerBots.find((a) => a.isPrimary)?.displayName ||
+    activeSellerBots[0]?.displayName ||
     creds.botUsername ||
-    state.sellerAccounts.find((a) => a.isEnabled && a.isActive && !a.isHidden)?.displayName ||
-    state.sellerAccounts.find((a) => !a.isHidden)?.displayName ||
-    state.sellerAccounts[0]?.displayName ||
     "YeneLootBot";
 
-  // 1. Resolve customer Epic display name
-  const customerAccount = await resolveEpicAccount(customerEpicUsername);
+  // 1. Resolve customer Epic display name (tries every bot's credentials)
+  const lookup = await lookupCustomerAccount(customerEpicUsername, [
+    ...activeSellerBots.map((a) => a.id),
+    ...liveBots.filter((a) => !activeSellerBots.includes(a)).map((a) => a.id),
+  ]);
+  if (lookup.unavailable) {
+    return {
+      status: "SERVICE_UNAVAILABLE",
+      customerEpicUsername,
+      botUsername: fallbackBotUsername,
+      botAccountId: creds.accountId,
+      gifting,
+      message:
+        "We could not reach Epic Games to verify your friendship right now. You can still place your order, and our team will confirm the friendship before delivery.",
+      bots: [],
+      allBotsUnadded: false,
+      hasAnyEligibleBot: false,
+    };
+  }
+  const customerAccount = lookup.account;
   if (!customerAccount) {
     return {
       status: "USER_NOT_FOUND",
@@ -217,24 +269,28 @@ export async function checkCustomerFriendship(
     };
   }
 
-  // 2. Identify candidate active seller bots
-  // Only evaluate bots that are enabled, not hidden, active, and accept new orders
-  const activeSellerBots = state.sellerAccounts.filter(
-    (a) =>
-      a.isEnabled &&
-      !a.isHidden &&
-      (a.status === "ACTIVE" || a.isActive) &&
-      a.acceptNewOrders !== false,
-  );
-
-  const candidateBots =
-    activeSellerBots.length > 0
-      ? activeSellerBots
-      : state.sellerAccounts.filter((a) => !a.isHidden && a.isEnabled);
+  // 2. Candidate bots: strictly the active, visible accounts accepting orders
+  // (isEnabled, status ACTIVE, acceptNewOrders). The built-in env bot is only
+  // used when no seller accounts exist at all.
+  if (activeSellerBots.length === 0 && liveBots.length > 0) {
+    return {
+      status: "SERVICE_UNAVAILABLE",
+      customerEpicUsername: canonicalDisplayName,
+      customerAccountId: customerId,
+      customerDisplayName: canonicalDisplayName,
+      botUsername: fallbackBotUsername,
+      gifting,
+      message:
+        "Our Epic gifting accounts are not accepting new orders right now. Please check back soon.",
+      bots: [],
+      allBotsUnadded: false,
+      hasAnyEligibleBot: false,
+    };
+  }
 
   const botsToEvaluate =
-    candidateBots.length > 0
-      ? candidateBots
+    activeSellerBots.length > 0
+      ? activeSellerBots
       : [
           {
             id: "primary-bot",
@@ -499,13 +555,13 @@ export async function checkCustomerFriendship(
 
   if (bestBot.status === "ELIGIBLE") {
     if (bestBot.effectiveSlots > 0) {
-      message = `Friends with ${bestBot.botUsername} for ${bestBot.elapsedHours ?? 48} hours (48h passed) — Ready for immediate delivery!`;
+      message = `You are already friends with ${bestBot.botUsername}! Your order can be delivered immediately.`;
       const unadded = botDetails.filter(
         (b) => b.botId !== bestBot.botId && b.status === "NOT_FRIENDS",
       );
       if (unadded.length > 0) {
         const unaddedNames = unadded.map((b) => b.botUsername).join(", ");
-        recommendation = `Tip: Also add ${unaddedNames} on Epic Games now. Adding backup bot accounts now ensures you are protected from daily slot limits on future orders.`;
+        recommendation = `Tip: Also send a friend request to ${unaddedNames} now. A backup account protects you from daily gift-slot limits on future orders.`;
       }
     } else {
       // Best bot is eligible, but has 0 slots left today!
@@ -544,7 +600,8 @@ export async function checkCustomerFriendship(
   } else {
     // All or best bot is NOT_FRIENDS
     const names = botDetails.map((b) => b.botUsername).join(" or ");
-    message = `Not friends yet. Please send a friend request to ${names} on Epic Games to begin the 48-hour gifting countdown.`;
+    message = `Not friends yet. Send a friend request to ${names} on Epic Games to begin the 48-hour gifting countdown.`;
+    recommendation = `Send a friend request to ${names} on Epic Games.`;
   }
 
   // Adjust gifting quota to reflect best bot
@@ -586,24 +643,25 @@ export async function syncAccountFriendList(sellerAccountId?: string): Promise<{
   botUsername: string;
 }> {
   const state = await readOperationalState();
+  const liveAccounts = state.sellerAccounts.filter(isLiveSellerAccount);
   const account = sellerAccountId
-    ? state.sellerAccounts.find(
+    ? liveAccounts.find(
         (a) =>
           a.id === sellerAccountId ||
           a.epicAccountId === sellerAccountId ||
           a.accountReference === sellerAccountId ||
           a.displayName.toLowerCase() === sellerAccountId.toLowerCase(),
       )
-    : state.sellerAccounts.find(
+    : liveAccounts.find(
         (a) =>
           a.isPrimary &&
           a.isEnabled &&
           (a.epicAccountId || a.accountReference),
       ) ||
-      state.sellerAccounts.find(
+      liveAccounts.find(
         (a) => a.isEnabled && (a.epicAccountId || a.accountReference),
       ) ||
-      state.sellerAccounts.find((a) => a.epicAccountId || a.accountReference);
+      liveAccounts.find((a) => a.epicAccountId || a.accountReference);
 
   const creds = await getResolvedEpicBotCredentials(
     account?.id || sellerAccountId,
@@ -653,11 +711,12 @@ export async function syncAccountFriendList(sellerAccountId?: string): Promise<{
   await mutateState((s) => {
     const target = s.sellerAccounts.find(
       (a) =>
-        (account && a.id === account.id) ||
-        (sellerAccountId && a.id === sellerAccountId) ||
-        (botAccountId &&
-          (a.epicAccountId === botAccountId ||
-            a.accountReference === botAccountId)),
+        isLiveSellerAccount(a) &&
+        ((account && a.id === account.id) ||
+          (sellerAccountId && a.id === sellerAccountId) ||
+          (botAccountId &&
+            (a.epicAccountId === botAccountId ||
+              a.accountReference === botAccountId))),
     );
     if (target) {
       target.friendsCount = effectiveFriendsCount;

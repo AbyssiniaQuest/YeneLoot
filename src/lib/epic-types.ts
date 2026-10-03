@@ -42,6 +42,7 @@ export type SellerEpicAccount = Base & {
   nextRecoveryText?: string | null;
   friendsCount?: number | null;
   isHidden?: boolean | null;
+  isDeleted?: boolean | null;
   activeGifts?: Array<{
     giftedAtMs: number;
     resetsAtMs: number;
