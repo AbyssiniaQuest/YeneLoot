@@ -21,6 +21,7 @@ import {
   EntityEditor,
   DeleteRecord,
   ActionButton,
+  ExchangeRateEditor,
   PriceTester,
   SettingsForm,
   StaffInvite,
@@ -647,10 +648,10 @@ export function PricingAdmin({ state: s }: { state: State }) {
           />
         }
       />
-      <div className="notice">
-        Exchange rate: <strong>{s.settings.usdToEtbRate} ETB / USD</strong> ·
-        Higher priority wins within the same rule level. Ties use the rule ID.
-      </div>
+      <ExchangeRateEditor
+        key={s.settings.usdToEtbRate}
+        rate={s.settings.usdToEtbRate}
+      />
       {overlaps.length > 0 && (
         <div className="notice warning-text">
           <div>

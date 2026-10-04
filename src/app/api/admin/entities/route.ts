@@ -29,7 +29,14 @@ const permissions: Record<EditableCollection, Permission> = {
 const body = z
   .object({
     collection: z.string(),
-    action: z.enum(["save", "delete", "bulk", "settings", "review-alert"]),
+    action: z.enum([
+      "save",
+      "delete",
+      "bulk",
+      "settings",
+      "exchange-rate",
+      "review-alert",
+    ]),
     value: z.unknown().optional(),
     ids: z.array(z.string()).max(200).optional(),
     field: z.enum(["isApproved", "isVisible", "isFeatured"]).optional(),
@@ -52,6 +59,24 @@ export async function POST(request: Request) {
         before = structuredClone(state.settings);
         state.settings = settingsSchema.parse(input.value);
         after = state.settings;
+      } else if (input.action === "exchange-rate") {
+        // Only the USD→ETB rate changes. Every game price that follows the
+        // pricing rules is calculated from it on each request, so games reprice
+        // at once. V-Bucks packages (fixed ETB prices) and Item Shop gifts
+        // (priced from ETB per 100 V-Bucks) do not use it and are untouched.
+        assertPermission(admin.role, "pricing");
+        if (!input.confirmed)
+          throw new Error("Confirm the new exchange rate before saving");
+        const value = z
+          .object({ usdToEtbRate: z.number().finite().min(1).max(10000) })
+          .strict()
+          .parse(input.value);
+        const rate = Math.round(value.usdToEtbRate * 100) / 100;
+        if (rate === state.settings.usdToEtbRate)
+          throw new Error(`The exchange rate is already ${rate} ETB / USD`);
+        before = { usdToEtbRate: state.settings.usdToEtbRate };
+        state.settings = { ...state.settings, usdToEtbRate: rate };
+        after = { usdToEtbRate: rate };
       } else if (input.action === "review-alert") {
         assertPermission(admin.role, "pricing");
         const value = z

@@ -608,6 +608,100 @@ export function SettingsForm({
     </form>
   );
 }
+/**
+ * The store's USD→ETB rate, editable where prices are managed. Saving reprices
+ * every game that follows the pricing rules at once; V-Bucks packages and Item
+ * Shop gifts are priced separately and do not change.
+ */
+export function ExchangeRateEditor({ rate }: { rate: number }) {
+  const [value, setValue] = useState(String(rate)),
+    [open, setOpen] = useState(false),
+    [busy, setBusy] = useState(false),
+    router = useRouter();
+  const next = Math.round(Number(value) * 100) / 100,
+    valid = Number.isFinite(next) && next >= 1 && next <= 10000,
+    changed = valid && next !== rate,
+    change = valid ? ((next - rate) / rate) * 100 : 0;
+  return (
+    <section className="panel exchange-rate-panel">
+      <form
+        className="exchange-rate-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (changed) setOpen(true);
+        }}
+      >
+        <label>
+          Exchange rate (ETB per 1 USD)
+          <input
+            type="number"
+            inputMode="decimal"
+            min={1}
+            max={10000}
+            step="0.01"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            aria-describedby="exchange-rate-help"
+          />
+        </label>
+        <Button type="submit" disabled={!changed}>
+          Save rate
+        </Button>
+      </form>
+      <p id="exchange-rate-help" className="help-text">
+        Saving reprices every game that follows the pricing rules straight away.
+        Games with a manual price or a fixed ETB price keep it. V-Bucks packages
+        and Fortnite item prices are not affected. Orders already placed keep
+        the price they were created with.
+      </p>
+      <p className="help-text">
+        Higher priority wins within the same rule level. Ties use the rule ID.
+      </p>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogTitle className="dialog-title">
+            Change the exchange rate?
+          </DialogTitle>
+          <DialogDescription>
+            {rate} → {next} ETB per USD ({change >= 0 ? "+" : ""}
+            {change.toFixed(1)}%). Game prices that follow the pricing rules
+            change by about the same amount as soon as you confirm. V-Bucks and
+            Fortnite item prices stay as they are.
+          </DialogDescription>
+          <div className="button-row">
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Keep {rate}
+            </Button>
+            <Button
+              loading={busy}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await adminPost("/api/admin/entities", {
+                    collection: "settings",
+                    action: "exchange-rate",
+                    value: { usdToEtbRate: next },
+                    confirmed: true,
+                  });
+                  setOpen(false);
+                  toast.success(`Exchange rate is now ${next} ETB / USD`);
+                  router.refresh();
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : "Save failed");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Change rate
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
 export function PriceTester({
   games,
 }: {

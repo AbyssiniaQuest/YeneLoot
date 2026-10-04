@@ -205,3 +205,67 @@ test("API rejects unauthorized access, CSRF, and tampered prices", async ({
   expect(await receipt.text()).not.toContain("demo-player");
   expect(await receipt.text()).toContain("This loot is out of reach.");
 });
+test("admin edits the exchange rate: games reprice, V-Bucks and Item Shop prices do not", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/admin/login");
+  const creds = JSON.parse(
+    readFileSync(
+      path.join(process.env.E2E_DATA_DIR!, "dev-admin.json"),
+      "utf8",
+    ),
+  );
+  await page.getByLabel("Administrator email").fill(creds.email);
+  await page.getByLabel("Administrator password").fill(creds.password);
+  await page.getByRole("button", { name: "Sign in to admin" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+
+  const gamePrice = async () => {
+    await page.goto("/games/cyberpunk-2077");
+    return (await page.locator(".purchase-panel .detail-price strong").innerText()).trim();
+  };
+  const shopPrices = async () =>
+    JSON.stringify(
+      (await (await request.get("/api/fortnite/shop")).json()).items.map(
+        (i: { id: string; etbPrice: number }) => [i.id, i.etbPrice],
+      ),
+    );
+  const packagePrices = async () => {
+    await page.goto("/fortnite/vbucks");
+    return page.locator("main").innerText();
+  };
+  const setRate = async (value: string) => {
+    await page.goto("/admin/pricing");
+    const input = page.getByLabel("Exchange rate (ETB per 1 USD)");
+    await expect(input).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save rate" })).toBeDisabled();
+    await input.fill(value);
+    await page.getByRole("button", { name: "Save rate" }).click();
+    // Nothing changes until the change is confirmed.
+    await expect(page.getByText("Change the exchange rate?")).toBeVisible();
+    await page.getByRole("button", { name: "Change rate" }).click();
+    await expect(page.getByText(`Exchange rate is now ${value} ETB / USD`)).toBeVisible();
+  };
+
+  const before = {
+    game: await gamePrice(),
+    shop: await shopPrices(),
+    packages: await packagePrices(),
+  };
+  try {
+    await setRate("380");
+    await expect(page.getByLabel("Exchange rate (ETB per 1 USD)")).toHaveValue("380");
+    const after = {
+      game: await gamePrice(),
+      shop: await shopPrices(),
+      packages: await packagePrices(),
+    };
+    expect(after.game).not.toBe(before.game);
+    expect(after.shop).toBe(before.shop);
+    expect(after.packages).toBe(before.packages);
+  } finally {
+    await setRate("190");
+  }
+  expect(await gamePrice()).toBe(before.game);
+});

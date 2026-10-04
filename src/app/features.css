@@ -1165,6 +1165,26 @@ td strong {
   gap: 8px;
   flex-wrap: wrap;
 }
+.exchange-rate-panel {
+  margin: 16px 0;
+}
+.exchange-rate-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.exchange-rate-form label {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.exchange-rate-form input {
+  font-size: 1rem;
+  min-height: 44px;
+}
+.exchange-rate-form button {
+  min-height: 44px;
+}
 .rule-list {
   display: flex;
   flex-direction: column;
