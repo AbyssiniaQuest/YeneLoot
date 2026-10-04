@@ -330,3 +330,29 @@ test("an answer from saved records says so instead of posing as a live check", a
     "not a live check with Epic",
   );
 });
+
+test("a game checkout also runs the live Epic lookup and shows the friendship status", async ({
+  page,
+}) => {
+  await page.route(API, (route) =>
+    reply(route, {
+      status: "NOT_FRIENDS",
+      botUsername: "AbyQuest",
+      bestBot: bot("AbyQuest", "NOT_FRIENDS"),
+      bots: [bot("AbyQuest", "NOT_FRIENDS")],
+    }),
+  );
+  await page.goto("/checkout/GAME/game-1");
+  const lookup = page.waitForRequest(
+    (r) =>
+      r.url().includes("/api/epic/check-friendship") &&
+      r.method() === "POST" &&
+      r.postDataJSON().customerEpicUsername === "QA Player",
+  );
+  await typeName(page, "QA Player");
+  await lookup;
+  await expect(status(page)).toHaveAttribute("data-status", "NOT_FRIENDS");
+  await expect(status(page)).toContainText("Not friends yet");
+  await expect(page.locator(".epic-bot-intro-card")).toBeVisible();
+  await expect(page.locator(".epic-bot-breakdown-item")).toHaveCount(0);
+});

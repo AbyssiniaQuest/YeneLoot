@@ -75,12 +75,13 @@ export function GamingIdentityFields({
     available = platforms.filter(
       (p) => p.code !== "EPIC" && allowedIdentity(p, requirements),
     );
-  // Friend-our-account steps and the live Epic check only apply to products
-  // that are gifted from one of our accounts. Games delivered another way
-  // never ask the shopper to befriend a bot.
-  const giftFlow =
-    productType === "FORTNITE_GIFT" || requirements.requireFriendRequest;
   const requiredHours = (hours?: number) => hours ?? 48;
+  // The "add our Epic account" cards and the live Epic friendship check belong
+  // to the two products we gift from our accounts: Fortnite gifts and games.
+  const giftFlow =
+    productType === "FORTNITE_GIFT" ||
+    productType === "GAME" ||
+    requirements.requireFriendRequest;
 
   const [checkResult, setCheckResult] = useState<FriendshipCheckState | null>(null);
   const [checking, setChecking] = useState(false);

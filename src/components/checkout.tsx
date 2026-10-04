@@ -163,8 +163,11 @@ export function CheckoutForm({
   const text = (v?: string) =>
     v ? customerText(v, { hours: settings.friendshipWaitHours }) : "";
   const waitHours = giftWaitHours(settings);
-  // Befriending one of our accounts only applies where the gift is sent from one.
-  const friendFlow = type === "FORTNITE_GIFT" || requirements.requireFriendRequest;
+  // Befriending one of our accounts applies to Fortnite gifts and games.
+  const friendFlow =
+    type === "FORTNITE_GIFT" ||
+    type === "GAME" ||
+    requirements.requireFriendRequest;
   const isGame = type === "GAME";
   // A shopper we know can't be served in time is stopped here; the server
   // checks again when the order is saved.
