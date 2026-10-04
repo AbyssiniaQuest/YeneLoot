@@ -1,7 +1,8 @@
 // What the checkout is allowed to know about a customer's Epic friendship.
-// The server computes everything (including each bot's internal capacity) and
-// reduces it to this shape before it reaches a browser, so no slot counts,
-// quotas or Epic account ids ever leave the server.
+// The server computes everything and reduces it to this shape before it reaches
+// a browser. That includes each bot's gifting quota for today, so a friend of a
+// bot with no free slot is never told "Ready"; Epic account ids never leave the
+// server.
 export type FriendshipVerdict =
   | "ELIGIBLE"
   | "WAITING_PERIOD"
@@ -18,9 +19,16 @@ export type PublicBotFriendship = {
   hoursRemaining?: number;
   requestDirection?: "INCOMING" | "OUTGOING";
   autoAccepted?: boolean;
-  // True when this bot can start the delivery right away once the order is
-  // paid. Only meaningful for ELIGIBLE; never a number.
+  // True when this bot is a friend for 48h+ AND has a gifting slot free now.
   deliveryReady?: boolean;
+  // Today's gifting quota for this bot (rolling 24h).
+  effectiveSlots?: number;
+  maxSlots?: number;
+  isFull?: boolean;
+  // Only set while the bot is full: when its next slot opens.
+  nextRecoveryText?: string | null;
+  nextResetFormatted?: string | null;
+  nextSlotOpensIn?: string | null;
   message?: string;
 };
 

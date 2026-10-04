@@ -9,10 +9,11 @@ import { isCustomerVisibleBot, isLiveSellerAccount } from "@/lib/epic-accounts";
 import type { State } from "@/lib/types";
 import {
   GIFT_DAILY_LIMIT,
-  botHasSlotNow,
+  earliestGiftTime,
   giftWaitHours,
   reservedGifts,
 } from "@/lib/gift-schedule";
+import { formatEthiopianResetTime } from "@/lib/epic-workflow";
 import type {
   FriendshipVerdict,
   PublicBotFriendship,
@@ -21,8 +22,9 @@ import type {
 
 export type FriendshipStatus = FriendshipVerdict;
 
-// Internal, per-bot result. Capacity (`effectiveSlots`) stays on the server: it
-// only decides which bot is "best" and whether delivery can start right away.
+// Internal, per-bot result. The quota fields below are also sent to the
+// checkout (see toPublicFriendshipCheck) so it never says "Ready" for a bot that
+// has no gifting slot left today. Epic account ids never leave the server.
 export type BotFriendshipDetail = {
   botId: string;
   botUsername: string;
@@ -32,11 +34,20 @@ export type BotFriendshipDetail = {
   hoursRemaining?: number;
   requestDirection?: "INCOMING" | "OUTGOING";
   autoAccepted?: boolean;
+  // Gifts this bot can still send today (rolling 24h), out of `maxSlots`.
   effectiveSlots: number;
   maxSlots: number;
+  // No slot is free right now (nothing left, or the rolling window is full).
+  isFull: boolean;
+  // "Next slot recovers at 14:30 (in 5h 20m)" / "Tomorrow at 2:30 PM EAT" /
+  // "5h 20m". All null while a slot is free.
   nextRecoveryText: string | null;
+  nextResetFormatted: string | null;
+  nextSlotOpensIn: string | null;
   // Friends for 48h+ AND this bot has capacity to start delivering now.
   deliveryReady: boolean;
+  // Size of the bot's friends list as Epic just reported it (server only).
+  epicFriendsCount?: number;
   message?: string;
 };
 
@@ -186,7 +197,6 @@ type BotCandidate = {
   accountReference?: string | null;
   isPrimary?: boolean | null;
   availableSlots?: number | null;
-  nextRecoveryText?: string | null;
 };
 
 type EpicFriendEntry = { accountId: string; created: string; status?: string };
@@ -231,10 +241,25 @@ async function evaluateBot(input: {
   // Capacity: gifts the bot sent in the last 24h (Epic's own history plus this
   // site's records) and the slots held by paid orders still waiting for delivery.
   const nowMs = Date.now();
-  const slotsInUse = reservedGifts(state, bot.id, nowMs).all.filter(
-    (t) => t <= nowMs,
-  ).length;
+  const held = reservedGifts(state, bot.id, nowMs).all;
+  const slotsInUse = held.filter((t) => t <= nowMs).length;
   const effectiveSlots = Math.max(0, GIFT_DAILY_LIMIT - slotsInUse);
+  const nextSlotMs = earliestGiftTime(held, nowMs);
+  const isFull = effectiveSlots === 0 || nextSlotMs > nowMs;
+  const reset = isFull
+    ? formatEthiopianResetTime(nextSlotMs, nowMs, state.settings.timezone)
+    : null;
+  const nextResetFormatted =
+    reset?.formatted.replace(/\s*\([^)]*\)\s*$/, "") ?? null;
+  const nextSlotOpensIn = reset?.timeRemaining ?? null;
+  const nextRecoveryText = reset
+    ? `Next slot recovers at ${new Intl.DateTimeFormat("en-GB", {
+        timeZone: state.settings.timezone || "Africa/Addis_Ababa",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(nextSlotMs))} (in ${reset.timeRemaining})`
+    : null;
 
   const make = (
     status: FriendshipStatus,
@@ -246,8 +271,12 @@ async function evaluateBot(input: {
     status,
     effectiveSlots,
     maxSlots: DEFAULT_BOT_SLOTS,
-    nextRecoveryText: bot.nextRecoveryText || null,
-    deliveryReady: status === "ELIGIBLE" && botHasSlotNow(state, bot.id, nowMs),
+    isFull,
+    nextRecoveryText,
+    nextResetFormatted,
+    nextSlotOpensIn,
+    // Never "ready" for a bot with no free slot.
+    deliveryReady: status === "ELIGIBLE" && !isFull,
     ...extra,
   });
   const unavailable = () =>
@@ -280,9 +309,10 @@ async function evaluateBot(input: {
     } = await response.json();
 
     // A. Already friends: the 48-hour clock runs from when Epic made them so.
-    const friendRecord = (summary.friends || []).find(
-      (f) => f.accountId === customerId,
-    );
+    const same = (id?: string) =>
+      typeof id === "string" && id.toLowerCase() === customerId.toLowerCase();
+    const epicFriendsCount = (summary.friends || []).length;
+    const friendRecord = (summary.friends || []).find((f) => same(f.accountId));
     if (friendRecord) {
       const createdTime = Date.parse(friendRecord.created);
       const elapsedHours = Number.isFinite(createdTime)
@@ -306,9 +336,10 @@ async function evaluateBot(input: {
     }
 
     // B. The customer already asked to be friends: accept it right now.
-    if ((summary.incoming || []).some((r) => r.accountId === customerId)) {
+    if ((summary.incoming || []).some((r) => same(r.accountId))) {
       if (await autoAcceptFriendRequest(targetAccountId, customerId))
         return make("WAITING_PERIOD", {
+          epicFriendsCount,
           elapsedHours: 0,
           hoursRemaining: requiredHours,
           autoAccepted: true,
@@ -321,7 +352,7 @@ async function evaluateBot(input: {
     }
 
     // C. We asked them: the customer has to accept on Epic's side.
-    if ((summary.outgoing || []).some((r) => r.accountId === customerId))
+    if ((summary.outgoing || []).some((r) => same(r.accountId)))
       return make("PENDING_REQUEST", {
         requestDirection: "OUTGOING",
         message: `${botUsername} sent you a friend request. Accept it in Fortnite or Epic Games Launcher.`,
@@ -380,6 +411,17 @@ export async function checkCustomerFriendship(
     creds.botUsername ||
     "YeneLootBot";
 
+  // "Live" means at least one bot account (its own saved device credentials, or
+  // the environment's) can ask Epic. Saved records are only a last resort when
+  // none can; they are never used just because the environment variables are empty.
+  let liveCreds = creds.isConfigured;
+  if (!liveCreds && candidateBots.length > 0)
+    liveCreds = (
+      await Promise.all(
+        candidateBots.map((a) => getResolvedEpicBotCredentials(a.id)),
+      )
+    ).some((c) => c.isConfigured);
+
   const unusable = (
     status: "SERVICE_UNAVAILABLE" | "USER_NOT_FOUND",
     message: string,
@@ -397,7 +439,7 @@ export async function checkCustomerFriendship(
     allBotsUnadded: status === "USER_NOT_FOUND",
     hasAnyEligibleBot: false,
     checkedAt,
-    live: creds.isConfigured,
+    live: liveCreds,
     requiredHours,
   });
 
@@ -421,8 +463,8 @@ export async function checkCustomerFriendship(
   const { accountId: customerId, displayName: canonicalDisplayName } =
     customerAccount;
 
-  // Fallback if live Epic bot credentials are not configured in this environment
-  if (!creds.isConfigured) {
+  // Fallback only when no bot account can reach Epic at all
+  if (!liveCreds) {
     const existing = state.friendshipRequests.find(
       (r) =>
         r.customerEpicUsernameSnapshot.toLowerCase() ===
@@ -448,7 +490,8 @@ export async function checkCustomerFriendship(
           botUsername,
           elapsedHours: Math.floor(elapsedHours),
           hoursRemaining: 0,
-          deliveryReady: true,
+          // Saved records cannot tell whether a gifting slot is free today.
+          deliveryReady: false,
           hasAnyEligibleBot: true,
           allBotsUnadded: false,
         };
@@ -517,6 +560,28 @@ export async function checkCustomerFriendship(
     ),
   );
 
+  // The customer's request was accepted just now, so the bot has one more
+  // friend: keep the admin panel's numbers in step with what Epic reports.
+  const acceptedNow = botDetails.filter((b) => b.autoAccepted);
+  if (acceptedNow.length > 0) {
+    try {
+      await mutateState((s) => {
+        for (const b of acceptedNow) {
+          const target = s.sellerAccounts.find((a) => a.id === b.botId);
+          if (!target) continue;
+          target.friendsCount =
+            (b.epicFriendsCount ?? target.friendsCount ?? 0) + 1;
+          target.lastCheckedAt = checkedAt;
+          target.updatedAt = checkedAt;
+        }
+      });
+    } catch (error) {
+      console.warn("Could not record accepted friend request", {
+        message: error instanceof Error ? error.message.slice(0, 120) : "error",
+      });
+    }
+  }
+
   // 4. Pick the bot to show first: a friend who can deliver now, then any other
   // friend, then the shortest wait, then a pending request, then "not added".
   const byStatus = (status: FriendshipStatus) =>
@@ -549,8 +614,8 @@ export async function checkCustomerFriendship(
   let message: string;
   if (status === "ELIGIBLE")
     message = bestBot.deliveryReady
-      ? `You are already friends with ${bestBot.botUsername}! Eligible for delivery once your payment is verified.`
-      : `You are already friends with ${bestBot.botUsername}! Eligible for delivery. We will confirm your delivery time after payment is verified.`;
+      ? `You are friends with ${bestBot.botUsername}! Ready for delivery once your payment is verified.`
+      : `You are friends with ${bestBot.botUsername}, but its daily gifting quota (${bestBot.maxSlots}/${bestBot.maxSlots}) is currently reached. Your order will be delivered ${bestBot.nextResetFormatted ?? "soon"} when the next slot recovers.`;
   else if (status === "WAITING_PERIOD")
     message = bestBot.autoAccepted
       ? `Friend request detected and accepted! ${requiredHours}h cooldown started.`
@@ -597,12 +662,19 @@ const publicBot = (b: BotFriendshipDetail): PublicBotFriendship => ({
   requestDirection: b.requestDirection,
   autoAccepted: b.autoAccepted,
   deliveryReady: b.deliveryReady,
+  effectiveSlots: b.effectiveSlots,
+  maxSlots: b.maxSlots,
+  isFull: b.isFull,
+  nextRecoveryText: b.nextRecoveryText,
+  nextResetFormatted: b.nextResetFormatted,
+  nextSlotOpensIn: b.nextSlotOpensIn,
   message: b.message,
 });
 
 /**
- * What a shopper's browser may receive: statuses and wait times only. Bot
- * capacity, Epic account ids and every internal counter stay on the server.
+ * What a shopper's browser may receive: statuses, wait times and each bot's
+ * gifting quota (so checkout never says "Ready" for a bot with no free slot).
+ * Epic account ids and every other internal counter stay on the server.
  */
 export function toPublicFriendshipCheck(
   result: FriendshipCheckResult,

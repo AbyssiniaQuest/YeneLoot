@@ -191,6 +191,10 @@ export function GamingIdentityFields({
         })) || [];
 
   const botName = checkResult?.bestBot?.botUsername || checkResult?.botUsername;
+  // Friends for 48h+ but no gifting slot free right now: never shown as "Ready".
+  const quotaFull =
+    checkResult?.status === "ELIGIBLE" &&
+    !(checkResult.bestBot?.deliveryReady ?? checkResult.deliveryReady);
   // Per-bot breakdown only when it adds information: several bots, at least one
   // of which Epic could actually answer for.
   const breakdown =
@@ -291,7 +295,7 @@ export function GamingIdentityFields({
 
       {!checking && checkResult && (
         <>
-          {checkResult.status === "ELIGIBLE" && (
+          {checkResult.status === "ELIGIBLE" && !quotaFull && (
             <div
               className="epic-status-badge status-eligible"
               role="status"
@@ -301,12 +305,32 @@ export function GamingIdentityFields({
               <div className="epic-status-header">
                 <CheckCircle2 size={16} />
                 <span>
-                  {`You are already friends with ${botName}! Eligible for delivery`}
+                  {`You are friends with ${botName}! Ready for delivery.`}
                 </span>
               </div>
               <p>
                 You meet Epic Games&apos; gifting requirement. We deliver your
                 item once your payment is verified.
+              </p>
+            </div>
+          )}
+
+          {checkResult.status === "ELIGIBLE" && quotaFull && (
+            <div
+              className="epic-status-badge status-waiting"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="ELIGIBLE"
+              data-quota="FULL"
+            >
+              <div className="epic-status-header">
+                <Clock size={16} />
+                <span>
+                  {`You are friends with ${botName}, but its daily gifting quota (${checkResult.bestBot?.maxSlots ?? 5}/${checkResult.bestBot?.maxSlots ?? 5}) is currently reached.`}
+                </span>
+              </div>
+              <p>
+                {`Your order will be delivered ${checkResult.bestBot?.nextResetFormatted ?? "soon"} when the next slot recovers.`}
               </p>
             </div>
           )}
@@ -363,7 +387,7 @@ export function GamingIdentityFields({
               <div className="epic-status-header">
                 <UserPlus size={16} />
                 <span>
-                  Not friends yet with our bots. Please add our bot account above to start
+                  Not friends yet. Please add our bot account above on Epic Games / Fortnite to start.
                 </span>
               </div>
               <p>
@@ -408,7 +432,8 @@ export function GamingIdentityFields({
           )}
 
           {/* When this item can reach the shopper, or why it can't */}
-          {checkResult.delivery?.message && (
+          {checkResult.delivery?.message &&
+            !(quotaFull && checkResult.delivery.verdict === "SCHEDULED") && (
             <div
               className={`gift-delivery-notice ${checkResult.delivery.verdict === "TOO_LATE" ? "blocked" : checkResult.delivery.verdict === "UNKNOWN" ? "warn" : ""}`}
               role="status"
@@ -439,9 +464,17 @@ export function GamingIdentityFields({
               {breakdown.map((b) => (
                 <li key={b.botId} className="epic-bot-breakdown-item">
                   <strong>{b.botUsername}</strong>
-                  {b.status === "ELIGIBLE" && (
+                  {b.status === "ELIGIBLE" && b.deliveryReady !== false && (
                     <span className="epic-pill pill-eligible">
                       <CheckCircle2 size={12} /> Ready
+                    </span>
+                  )}
+                  {b.status === "ELIGIBLE" && b.deliveryReady === false && (
+                    <span className="epic-pill pill-waiting">
+                      <Clock size={12} /> Full
+                      {b.nextSlotOpensIn
+                        ? ` (Slot opens in ${b.nextSlotOpensIn})`
+                        : ""}
                     </span>
                   )}
                   {b.status === "WAITING_PERIOD" && (
@@ -456,7 +489,7 @@ export function GamingIdentityFields({
                   )}
                   {b.status === "NOT_FRIENDS" && (
                     <span className="epic-pill pill-not-friends">
-                      <UserPlus size={12} /> Not Added
+                      <UserPlus size={12} /> Not added
                     </span>
                   )}
                   {b.status === "SERVICE_UNAVAILABLE" && (

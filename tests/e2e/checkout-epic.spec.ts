@@ -10,6 +10,15 @@ const bot = (name: string, status: string, extra: Body = {}) => ({
   status,
   ...extra,
 });
+// A friend of 48h+ whose gifting quota for today is used up.
+const full = {
+  deliveryReady: false,
+  effectiveSlots: 0,
+  maxSlots: 5,
+  isFull: true,
+  nextResetFormatted: "Tomorrow at 2:30 PM EAT",
+  nextSlotOpensIn: "5h 20m",
+};
 const reply = (route: Route, body: Body, delayMs = 0) =>
   new Promise<void>((resolve) =>
     setTimeout(
@@ -66,14 +75,14 @@ test("typing an Epic name runs a live lookup and shows the green banner with a c
   await lookup;
   await expect(status(page)).toHaveAttribute("data-status", "ELIGIBLE");
   await expect(status(page)).toContainText(
-    "You are already friends with AbyQuest! Eligible for delivery",
+    "You are friends with AbyQuest! Ready for delivery.",
   );
   const rows = page.locator(".epic-bot-breakdown-item");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("AbyQuest");
   await expect(rows.nth(0)).toContainText("Ready");
   await expect(rows.nth(1)).toContainText("AQ Support");
-  await expect(rows.nth(1)).toContainText("Not Added");
+  await expect(rows.nth(1)).toContainText("Not added");
   await noSlotTalk(page);
 });
 
@@ -102,7 +111,7 @@ test("step 1 cards show only the bot name and a Copy button", async ({
   await copy.click();
   await expect(copy).toContainText("Copied! ✓");
   await expect(status(page)).toContainText(
-    "Not friends yet with our bots. Please add our bot account above to start",
+    "Not friends yet. Please add our bot account above on Epic Games / Fortnite to start.",
   );
   await noSlotTalk(page);
 });
@@ -146,7 +155,7 @@ test("an incoming request is reported as accepted with the 48h cooldown started"
   await noSlotTalk(page);
 });
 
-test("a friend whose bot is busy gets a delivery time, never a 'ready' claim or a slot count", async ({
+test("a friend whose bot has no free slot today is never told 'ready' and sees when the next slot opens", async ({
   page,
 }) => {
   await page.route(API, (route) =>
@@ -162,9 +171,9 @@ test("a friend whose bot is busy gets a delivery time, never a 'ready' claim or 
         message:
           "Earliest delivery: Oct 6, 12:00 PM EAT. This item leaves the Item Shop on Oct 9, 3:00 AM EAT, so we can deliver in time.",
       },
-      bestBot: bot("AQ Support", "ELIGIBLE", { deliveryReady: false }),
+      bestBot: bot("AQ Support", "ELIGIBLE", full),
       bots: [
-        bot("AQ Support", "ELIGIBLE", { deliveryReady: false }),
+        bot("AQ Support", "ELIGIBLE", full),
         bot("AbyQuest", "PENDING_REQUEST", { requestDirection: "OUTGOING" }),
       ],
     }),
@@ -173,19 +182,22 @@ test("a friend whose bot is busy gets a delivery time, never a 'ready' claim or 
   await typeName(page, "QA Player");
   await expect(status(page)).toHaveAttribute("data-status", "ELIGIBLE");
   await expect(status(page)).toContainText(
-    "You are already friends with AQ Support!",
+    "You are friends with AQ Support, but its daily gifting quota (5/5) is currently reached.",
   );
+  await expect(status(page)).toContainText(
+    "Your order will be delivered Tomorrow at 2:30 PM EAT when the next slot recovers.",
+  );
+  await expect(page.locator("main")).not.toContainText("Ready for delivery");
   await expect(page.locator("main")).not.toContainText(
     "Ready for immediate delivery",
   );
-  await expect(page.locator("main")).not.toContainText("next delivery window");
-  await expect(page.getByTestId("gift-delivery-notice")).toContainText(
-    "Earliest delivery: Oct 6, 12:00 PM EAT",
+  await expect(page.locator(".epic-bot-breakdown-item").nth(0)).toContainText(
+    "Full (Slot opens in 5h 20m)",
   );
+  await expect(page.locator(".epic-bot-breakdown-item").nth(0)).not.toContainText("Ready");
   await expect(page.locator(".epic-bot-breakdown-item").nth(1)).toContainText(
     "Pending",
   );
-  await noSlotTalk(page);
 });
 
 test("changing the name drops the old answer at once and looks the new name up live", async ({

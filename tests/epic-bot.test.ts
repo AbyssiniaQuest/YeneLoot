@@ -9,7 +9,7 @@ import {
   checkCustomerFriendship,
   toPublicFriendshipCheck,
 } from "../src/server/epic/friends-service";
-import { mutateState } from "../src/server/repository";
+import { mutateState, readOperationalState } from "../src/server/repository";
 import { getAccountGiftingSlots } from "../src/lib/epic-workflow";
 
 describe("Epic Permanent Auth Client (device_auth & self-healing)", () => {
@@ -367,11 +367,14 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(result.bestBot?.effectiveSlots).toBe(0);
     expect(result.bots?.length).toBe(2);
 
-    // Friends with AbyQuest, but it has no capacity today: the customer is told
-    // delivery follows in the next window, never a slot count or a "Ready" lie.
+    // Friends with AbyQuest, but it has no capacity today: never a "Ready" lie.
+    // The customer is told the quota is reached and when the next slot opens.
     expect(result.deliveryReady).toBe(false);
-    expect(result.message).toContain("confirm your delivery time");
-    expect(result.message).not.toMatch(/slot|\d\/5/i);
+    expect(result.bestBot?.isFull).toBe(true);
+    expect(result.bestBot?.nextResetFormatted).toBeTruthy();
+    expect(result.message).toContain("daily gifting quota (5/5) is currently reached");
+    expect(result.message).toContain("when the next slot recovers");
+    expect(result.message).not.toMatch(/Ready/);
     expect(result.bots?.find((b) => b.botUsername === "AQ Support")?.status).toBe("NOT_FRIENDS");
   });
 
@@ -421,6 +424,28 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(result.bestBot?.botUsername).toBe("AQ Support");
   });
 
+  it("records the accepted request on the bot's friend count and last check time", async () => {
+    await setUpTwoBots(5, 5);
+    mockEpic({
+      "bot-account-123": {
+        friends: [{ accountId: "someone-1", created: ago(90) }, { accountId: "someone-2", created: ago(30) }],
+        incoming: [{ accountId: "cust-live", created: ago(0) }],
+        outgoing: [],
+      },
+      "bot-b-id": none,
+    });
+    const before = Date.now();
+    const result = await checkCustomerFriendship("LiveGamer");
+    expect(result.bestBot?.autoAccepted).toBe(true);
+    const state = await readOperationalState();
+    const bot = state.sellerAccounts.find((a) => a.id === "test-sync-bot")!;
+    expect(bot.friendsCount).toBe(3);
+    expect(Date.parse(bot.lastCheckedAt ?? "")).toBeGreaterThanOrEqual(before - 1000);
+    // The bot that had no request is untouched.
+    const other = state.sellerAccounts.find((a) => a.id === "bot-account-b")!;
+    expect(other.lastCheckedAt ?? null).not.toBe(bot.lastCheckedAt);
+  });
+
   it("prefers a friend who can deliver now over one with no capacity left", async () => {
     await setUpTwoBots(0, 3);
     mockEpic({
@@ -431,7 +456,9 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(result.status).toBe("ELIGIBLE");
     expect(result.bestBot?.botUsername).toBe("AQ Support");
     expect(result.deliveryReady).toBe(true);
-    expect(result.message).toContain("Eligible for delivery once your payment is verified");
+    expect(result.message).toContain("Ready for delivery once your payment is verified");
+    expect(result.bestBot?.isFull).toBe(false);
+    expect(result.bestBot?.nextResetFormatted).toBeNull();
   });
 
   it("never turns an Epic outage into a false 'not friends'", async () => {
@@ -475,7 +502,7 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(assigned.bots?.find((b) => b.botId === "bot-account-b")?.status).toBe("NOT_FRIENDS");
   });
 
-  it("the customer-facing result carries no slot counts, quotas or Epic account ids", async () => {
+  it("the customer-facing result carries the bot's quota but no Epic account ids", async () => {
     await setUpTwoBots(0, 5);
     mockEpic({
       "bot-account-123": { friends: [{ accountId: "cust-live", created: ago(60) }], incoming: [], outgoing: [] },
@@ -484,12 +511,16 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     const internal = await checkCustomerFriendship("LiveGamer");
     expect(internal.bestBot?.effectiveSlots).toBe(0);
     const publicJson = JSON.stringify(toPublicFriendshipCheck(internal));
-    for (const leak of ["effectiveSlots", "maxSlots", "nextRecoveryText", "gifting", "bot-account-123", "bot-b-id", "cust-live", "recommendation"])
+    for (const leak of ["bot-account-123", "bot-b-id", "cust-live", "epicFriendsCount", "recommendation"])
       expect(publicJson).not.toContain(leak);
-    expect(publicJson).not.toMatch(/\d\/5/);
     const parsed = JSON.parse(publicJson);
     expect(parsed.bots).toHaveLength(2);
     expect(parsed.bestBot.deliveryReady).toBe(false);
+    expect(parsed.bestBot).toMatchObject({ effectiveSlots: 0, maxSlots: 5, isFull: true });
+    expect(parsed.bestBot.nextResetFormatted).toBeTruthy();
+    expect(parsed.bestBot.nextRecoveryText).toMatch(/^Next slot recovers at \d\d:\d\d \(in /);
+    const free = parsed.bots.find((b: { botId: string }) => b.botId === "bot-account-b");
+    expect(free).toMatchObject({ isFull: false, nextResetFormatted: null });
   });
 
   it("the check-friendship route answers live, uncached and without internal data", async () => {
@@ -511,7 +542,7 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toContain("no-store");
     const text = await res.text();
-    for (const leak of ["effectiveSlots", "maxSlots", "nextRecoveryText", "gifting", "bot-account-123", "cust-live"])
+    for (const leak of ["bot-account-123", "cust-live", "epicFriendsCount"])
       expect(text).not.toContain(leak);
     const body = JSON.parse(text);
     expect(body.status).toBe("WAITING_PERIOD");
