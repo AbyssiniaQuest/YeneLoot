@@ -7,7 +7,10 @@ import {
   EPIC_AUTH_CLIENTS,
 } from "../src/server/epic/auth-client";
 import { getDailyGiftingQuota } from "../src/server/epic/quota-tracker";
-import { checkCustomerFriendship } from "../src/server/epic/friends-service";
+import {
+  checkCustomerFriendship,
+  toPublicFriendshipCheck,
+} from "../src/server/epic/friends-service";
 import { mutateState } from "../src/server/repository";
 import { getAccountGiftingSlots } from "../src/lib/epic-workflow";
 
@@ -151,6 +154,94 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     vi.unstubAllGlobals();
   });
 
+  // Two customer-visible bots, "AbyQuest" (bot-account-123) and "AQ Support"
+  // (bot-b-id), with the given daily capacity; every other account is hidden.
+  async function setUpTwoBots(
+    slotsA: number,
+    slotsB: number,
+    recoveryA: string | null = null,
+  ) {
+    await mutateState((s) => {
+      for (const a of s.sellerAccounts) {
+        if (a.id !== "test-sync-bot" && a.id !== "bot-account-b")
+          a.isHidden = true;
+      }
+      const botA = s.sellerAccounts.find((a) => a.id === "test-sync-bot");
+      if (botA) {
+        botA.displayName = "AbyQuest";
+        botA.availableSlots = slotsA;
+        botA.nextRecoveryText = recoveryA;
+        botA.epicAccountId = "bot-account-123";
+        botA.isHidden = false;
+        botA.isEnabled = true;
+        botA.acceptNewOrders = true;
+      }
+      let botB = s.sellerAccounts.find((a) => a.id === "bot-account-b");
+      if (!botB) {
+        botB = {
+          id: "bot-account-b",
+          label: "Secondary Bot",
+          displayName: "AQ Support",
+          epicAccountId: "bot-b-id",
+          accountReference: "bot-b-id",
+          deviceId: "dev-b",
+          secret: "sec-b",
+          isEnabled: true,
+          isActive: true,
+          isPrimary: false,
+          priority: 5,
+          status: "ACTIVE" as const,
+          acceptNewOrders: true,
+          availableSlots: slotsB,
+          nextRecoveryText: null,
+          notes: JSON.stringify({ deviceId: "dev-b", secret: "sec-b", epicAccountId: "bot-b-id" }),
+          region: "GLOBAL",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          lastCheckedAt: new Date().toISOString(),
+        } as (typeof s.sellerAccounts)[number];
+        s.sellerAccounts.push(botB);
+      }
+      botB.displayName = "AQ Support";
+      botB.availableSlots = slotsB;
+      botB.isHidden = false;
+      botB.isEnabled = true;
+      botB.isDeleted = false;
+      botB.status = "ACTIVE";
+      botB.acceptNewOrders = true;
+    });
+  }
+
+  // Epic mock: the customer plus one summary per bot, and a log of requests.
+  function mockEpic(summaries: Record<string, unknown | number>, accepts: string[] = []) {
+    const calls: string[] = [];
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      const u = String(url);
+      calls.push(`${init?.method ?? "GET"} ${u}`);
+      if (u.includes("/oauth/token"))
+        return Promise.resolve(Response.json({ access_token: "tok", expires_in: 28800 }));
+      if (u.includes("/displayName/"))
+        return Promise.resolve(Response.json({ id: "cust-live", displayName: "LiveGamer" }));
+      for (const [botId, body] of Object.entries(summaries)) {
+        if (u.includes(`${botId}/friends/cust-live`) && init?.method === "POST") {
+          accepts.push(botId);
+          return Promise.resolve(new Response(null, { status: 204 }));
+        }
+        if (u.includes(`${botId}/summary`))
+          return Promise.resolve(
+            typeof body === "number"
+              ? new Response("epic down", { status: body })
+              : Response.json(body),
+          );
+      }
+      return Promise.resolve(Response.json({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return calls;
+  }
+  const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
+  const none = { friends: [], incoming: [], outgoing: [] };
+
   it("identifies non-existent Epic accounts and returns USER_NOT_FOUND", async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/oauth/token")) {
@@ -282,56 +373,7 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
   });
 
   it("provides multi-bot details and truthfully warns that adding an unadded bot requires 48 hours and will not give instant delivery today", async () => {
-    // Setup two active bots in state safely
-    await mutateState((s) => {
-      for (const a of s.sellerAccounts) {
-        if (a.id !== "test-sync-bot") {
-          a.isHidden = true;
-        }
-      }
-      const botA = s.sellerAccounts.find((a) => a.id === "test-sync-bot");
-      if (botA) {
-        botA.displayName = "AbyQuest";
-        botA.availableSlots = 0;
-        botA.nextRecoveryText = "Today at 4:15 PM";
-        botA.epicAccountId = "bot-account-123";
-        botA.isHidden = false;
-        botA.isEnabled = true;
-        botA.acceptNewOrders = true;
-      }
-      let botB = s.sellerAccounts.find((a) => a.id === "bot-account-b");
-      if (!botB) {
-        const newBotB = {
-          id: "bot-account-b",
-          label: "Secondary Bot",
-          displayName: "AQ Support",
-          epicAccountId: "bot-b-id",
-          accountReference: "bot-b-id",
-          deviceId: "dev-b",
-          secret: "sec-b",
-          isEnabled: true,
-          isActive: true,
-          isPrimary: false,
-          priority: 5,
-          status: "ACTIVE" as const,
-          acceptNewOrders: true,
-          availableSlots: 5,
-          nextRecoveryText: null,
-          notes: JSON.stringify({ deviceId: "dev-b", secret: "sec-b", epicAccountId: "bot-b-id" }),
-          region: "GLOBAL",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          lastCheckedAt: new Date().toISOString(),
-        };
-        s.sellerAccounts.push(newBotB);
-      } else {
-        botB.displayName = "AQ Support";
-        botB.availableSlots = 5;
-        botB.isHidden = false;
-        botB.isEnabled = true;
-        botB.acceptNewOrders = true;
-      }
-    });
+    await setUpTwoBots(0, 5, "Today at 4:15 PM");
 
     const fiftyHoursAgo = new Date(Date.now() - 50 * 3600000).toISOString();
 
@@ -369,14 +411,166 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(result.bestBot?.effectiveSlots).toBe(0);
     expect(result.bots?.length).toBe(2);
 
-    // Verify recommendation strictly adheres to truthful 48h rule:
-    // DOES NOT claim AQ Support offers instant delivery today
-    // Explicitly states the 48-hour wait and notes it prepares for future orders
-    expect(result.recommendation).toBeDefined();
-    expect(result.recommendation).toContain("AQ Support");
-    expect(result.recommendation).toContain("48-hour");
-    expect(result.recommendation).toContain("will not provide instant delivery today");
-    expect(result.recommendation).toContain("future orders");
+    // Friends with AbyQuest, but it has no capacity today: the customer is told
+    // delivery follows in the next window, never a slot count or a "Ready" lie.
+    expect(result.deliveryReady).toBe(false);
+    expect(result.message).toContain("next delivery window");
+    expect(result.message).not.toMatch(/slot|\d\/5/i);
+    expect(result.bots?.find((b) => b.botUsername === "AQ Support")?.status).toBe("NOT_FRIENDS");
+  });
+
+  it("checks every customer-visible bot live, in parallel, on each request", async () => {
+    await setUpTwoBots(5, 5);
+    const accepts: string[] = [];
+    const calls = mockEpic(
+      { "bot-account-123": { friends: [], incoming: [], outgoing: [] }, "bot-b-id": none },
+      accepts,
+    );
+    const first = await checkCustomerFriendship("LiveGamer");
+    expect(first.status).toBe("NOT_FRIENDS");
+    expect(first.message).toContain("Not friends yet with our bots");
+    const summariesAfterFirst = calls.filter((c) => c.includes("/summary")).length;
+    expect(summariesAfterFirst).toBe(2);
+
+    // The customer adds AbyQuest on Epic. The very next check sees it without
+    // any admin sync, because nothing is cached between requests.
+    mockEpic({
+      "bot-account-123": { friends: [], incoming: [{ accountId: "cust-live", created: ago(0) }], outgoing: [] },
+      "bot-b-id": none,
+    }, accepts);
+    const second = await checkCustomerFriendship("LiveGamer");
+    expect(accepts).toEqual(["bot-account-123"]);
+    expect(second.status).toBe("WAITING_PERIOD");
+    expect(second.autoAccepted).toBe(true);
+    expect(second.hoursRemaining).toBe(48);
+    expect(second.message).toContain("Friend request detected and accepted");
+    expect(second.live).toBe(true);
+  });
+
+  it("accepts the customer's request on every bot that has one, and reports each bot's status", async () => {
+    await setUpTwoBots(5, 5);
+    const accepts: string[] = [];
+    mockEpic({
+      "bot-account-123": { friends: [], incoming: [{ accountId: "cust-live", created: ago(1) }], outgoing: [] },
+      "bot-b-id": { friends: [{ accountId: "cust-live", created: ago(20) }], incoming: [], outgoing: [] },
+    }, accepts);
+    const result = await checkCustomerFriendship("LiveGamer");
+    expect(accepts).toEqual(["bot-account-123"]);
+    const byName = Object.fromEntries((result.bots ?? []).map((b) => [b.botUsername, b]));
+    expect(byName["AbyQuest"].status).toBe("WAITING_PERIOD");
+    expect(byName["AbyQuest"].autoAccepted).toBe(true);
+    expect(byName["AQ Support"].status).toBe("WAITING_PERIOD");
+    expect(byName["AQ Support"].hoursRemaining).toBe(28);
+    // The shortest wait leads.
+    expect(result.bestBot?.botUsername).toBe("AQ Support");
+  });
+
+  it("prefers a friend who can deliver now over one with no capacity left", async () => {
+    await setUpTwoBots(0, 3);
+    mockEpic({
+      "bot-account-123": { friends: [{ accountId: "cust-live", created: ago(60) }], incoming: [], outgoing: [] },
+      "bot-b-id": { friends: [{ accountId: "cust-live", created: ago(60) }], incoming: [], outgoing: [] },
+    });
+    const result = await checkCustomerFriendship("LiveGamer");
+    expect(result.status).toBe("ELIGIBLE");
+    expect(result.bestBot?.botUsername).toBe("AQ Support");
+    expect(result.deliveryReady).toBe(true);
+    expect(result.message).toContain("Ready for immediate delivery");
+  });
+
+  it("never turns an Epic outage into a false 'not friends'", async () => {
+    await setUpTwoBots(5, 5);
+    mockEpic({ "bot-account-123": 503, "bot-b-id": 503 });
+    const down = await checkCustomerFriendship("LiveGamer");
+    expect(down.status).toBe("SERVICE_UNAVAILABLE");
+    expect(down.bots?.every((b) => b.status === "SERVICE_UNAVAILABLE")).toBe(true);
+
+    // One bot answers "no friendship", the other cannot be checked: unknown.
+    mockEpic({ "bot-account-123": none, "bot-b-id": 503 });
+    const mixed = await checkCustomerFriendship("LiveGamer");
+    expect(mixed.status).toBe("SERVICE_UNAVAILABLE");
+
+    // A confirmed friendship still counts even if the other bot is unreachable.
+    mockEpic({
+      "bot-account-123": { friends: [{ accountId: "cust-live", created: ago(72) }], incoming: [], outgoing: [] },
+      "bot-b-id": 503,
+    });
+    const partial = await checkCustomerFriendship("LiveGamer");
+    expect(partial.status).toBe("ELIGIBLE");
+    expect(partial.bestBot?.botUsername).toBe("AbyQuest");
+  });
+
+  it("verifies an order against its assigned bot even when that bot is hidden", async () => {
+    await setUpTwoBots(5, 5);
+    await mutateState((s) => {
+      const b = s.sellerAccounts.find((a) => a.id === "bot-account-b")!;
+      b.isHidden = true;
+    });
+    mockEpic({
+      "bot-account-123": { friends: [{ accountId: "cust-live", created: ago(80) }], incoming: [], outgoing: [] },
+      "bot-b-id": none,
+    });
+    const normal = await checkCustomerFriendship("LiveGamer");
+    expect((normal.bots ?? []).map((b) => b.botId)).toEqual(["test-sync-bot"]);
+
+    const assigned = await checkCustomerFriendship("LiveGamer", { includeBotId: "bot-account-b" });
+    const ids = (assigned.bots ?? []).map((b) => b.botId);
+    expect(ids).toContain("bot-account-b");
+    expect(assigned.bots?.find((b) => b.botId === "bot-account-b")?.status).toBe("NOT_FRIENDS");
+  });
+
+  it("the customer-facing result carries no slot counts, quotas or Epic account ids", async () => {
+    await setUpTwoBots(0, 5);
+    mockEpic({
+      "bot-account-123": { friends: [{ accountId: "cust-live", created: ago(60) }], incoming: [], outgoing: [] },
+      "bot-b-id": none,
+    });
+    const internal = await checkCustomerFriendship("LiveGamer");
+    expect(internal.bestBot?.effectiveSlots).toBe(0);
+    const publicJson = JSON.stringify(toPublicFriendshipCheck(internal));
+    for (const leak of ["effectiveSlots", "maxSlots", "nextRecoveryText", "gifting", "bot-account-123", "bot-b-id", "cust-live", "recommendation"])
+      expect(publicJson).not.toContain(leak);
+    expect(publicJson).not.toMatch(/\d\/5/);
+    const parsed = JSON.parse(publicJson);
+    expect(parsed.bots).toHaveLength(2);
+    expect(parsed.bestBot.deliveryReady).toBe(false);
+  });
+
+  it("the check-friendship route answers live, uncached and without internal data", async () => {
+    await setUpTwoBots(0, 5);
+    mockEpic({
+      "bot-account-123": { friends: [], incoming: [{ accountId: "cust-live", created: ago(0) }], outgoing: [] },
+      "bot-b-id": none,
+    });
+    const { POST } = await import("../src/app/api/epic/check-friendship/route");
+    const ask = (name: string) =>
+      POST(
+        new Request("http://localhost:3000/api/epic/check-friendship", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", "content-type": "application/json" },
+          body: JSON.stringify({ customerEpicUsername: name }),
+        }),
+      );
+    const res = await ask("LiveGamer");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const text = await res.text();
+    for (const leak of ["effectiveSlots", "maxSlots", "nextRecoveryText", "gifting", "bot-account-123", "cust-live"])
+      expect(text).not.toContain(leak);
+    const body = JSON.parse(text);
+    expect(body.status).toBe("WAITING_PERIOD");
+    expect(body.autoAccepted).toBe(true);
+    expect(body.live).toBe(true);
+    expect(Date.parse(body.checkedAt)).toBeGreaterThan(Date.now() - 5000);
+
+    // Epic changes between two requests: the second answer reflects it at once.
+    mockEpic({
+      "bot-account-123": { friends: [{ accountId: "cust-live", created: ago(49) }], incoming: [], outgoing: [] },
+      "bot-b-id": none,
+    });
+    const again = await (await ask("LiveGamer")).json();
+    expect(again.status).toBe("ELIGIBLE");
+    expect(again.deliveryReady).toBe(false);
   });
 });
 
@@ -702,5 +896,3 @@ describe("Epic Account Metrics & Friend List Synchronization", () => {
     expect(result.syncedAt).toBeDefined();
   });
 });
-
-

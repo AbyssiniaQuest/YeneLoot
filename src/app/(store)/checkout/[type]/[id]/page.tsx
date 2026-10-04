@@ -59,8 +59,6 @@ export default async function Checkout({
       id: a.id,
       label: a.label,
       displayName: a.displayName,
-      availableSlots: a.availableSlots ?? 5,
-      nextRecoveryText: a.nextRecoveryText ?? null,
       isPrimary: Boolean(a.isPrimary),
     }));
 

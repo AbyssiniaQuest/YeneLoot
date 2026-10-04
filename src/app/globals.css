@@ -1257,18 +1257,6 @@ img {
 .epic-bot-copy-btn:hover {
   background: #3f4349;
 }
-.epic-quota-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  margin-top: 8px;
-  border-radius: 6px;
-  background: rgba(249, 115, 22, 0.12);
-  border: 1px solid rgba(249, 115, 22, 0.35);
-  color: #fdba74;
-  font-size: 0.8rem;
-}
 .epic-bot-intro-card {
   display: flex;
   flex-direction: column;
@@ -1308,49 +1296,40 @@ img {
   gap: 2px;
 }
 .epic-bot-card-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 700;
   font-size: 0.92rem;
   color: #fafafa;
-}
-.epic-bot-card-slots {
-  font-size: 0.74rem;
-  color: #a1a5ab;
-}
-.epic-recommendation-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  margin-top: 10px;
-  border-radius: 8px;
-  background: rgba(14, 165, 233, 0.08);
-  border: 1px solid rgba(14, 165, 233, 0.28);
-  color: var(--accent);
-  font-size: 0.82rem;
-  line-height: 1.45;
-}
-.epic-recommendation-box svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--accent);
 }
 .epic-bot-breakdown-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
 }
 .epic-bot-breakdown-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
   padding: 8px 12px;
   background: rgba(15, 23, 42, 0.6);
   border: 1px solid rgba(150, 155, 159, 0.12);
   border-radius: 6px;
   font-size: 0.8rem;
 }
+.epic-bot-breakdown-item strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text, #fafafa);
+}
 .epic-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;

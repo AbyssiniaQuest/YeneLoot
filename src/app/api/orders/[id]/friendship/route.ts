@@ -52,7 +52,23 @@ export async function POST(
 
     // Verify live with Epic Games bot if configured
     if (creds.isConfigured && existingOrder.epicUsername) {
-      const check = await checkCustomerFriendship(existingOrder.epicUsername);
+      // Judge the friendship with the bot this order is assigned to, not with
+      // whichever of our bots the customer happens to be friends with: a gift
+      // can only be sent from the assigned account.
+      const assignedId = existingOrder.sellerAccountId;
+      const live = await checkCustomerFriendship(existingOrder.epicUsername, {
+        includeBotId: assignedId,
+      });
+      const assigned = assignedId
+        ? live.bots?.find((b) => b.botId === assignedId)
+        : undefined;
+      const check = assigned
+        ? {
+            status: assigned.status,
+            botUsername: assigned.botUsername,
+            elapsedHours: assigned.elapsedHours,
+          }
+        : live;
       if (check.status === "USER_NOT_FOUND") {
         return Response.json(
           {
@@ -69,19 +85,16 @@ export async function POST(
           { status: 400 },
         );
       }
-      if (check.status === "ELIGIBLE") {
-        autoVerified = true;
-        if (typeof check.elapsedHours === "number" && check.elapsedHours > 0) {
-          verifiedSentAt = new Date(
-            Date.now() - check.elapsedHours * 3600000,
-          ).toISOString();
-        }
-      } else if (check.status === "WAITING_PERIOD") {
-        if (typeof check.elapsedHours === "number" && check.elapsedHours > 0) {
-          verifiedSentAt = new Date(
-            Date.now() - check.elapsedHours * 3600000,
-          ).toISOString();
-        }
+      if (check.status === "ELIGIBLE" || check.status === "WAITING_PERIOD") {
+        autoVerified = check.status === "ELIGIBLE";
+        // Epic's own friendship age replaces whatever time the customer typed,
+        // including 0h for a request we accepted a moment ago (otherwise a
+        // made-up earlier time would skip the 48-hour wait). Capped just under
+        // the one-year limit recordFriendship accepts, for long-time friends.
+        verifiedSentAt = new Date(
+          Date.now() -
+            Math.min(check.elapsedHours ?? 0, 364 * 24) * 3600000,
+        ).toISOString();
       }
     }
 

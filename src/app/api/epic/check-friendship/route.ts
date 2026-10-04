@@ -2,7 +2,10 @@ import { z } from "zod";
 import { assertOrigin, sign } from "@/server/auth";
 import { consumeRateLimit } from "@/server/repository";
 import { readJson } from "@/server/http";
-import { checkCustomerFriendship } from "@/server/epic/friends-service";
+import {
+  checkCustomerFriendship,
+  toPublicFriendshipCheck,
+} from "@/server/epic/friends-service";
 
 const requestSchema = z
   .object({
@@ -14,7 +17,12 @@ const requestSchema = z
   })
   .strict();
 
-const noStore = { "Cache-Control": "private, no-store" };
+// Every answer comes straight from Epic for this request, so no layer between
+// the shopper and Epic (browser, CDN, proxy) may ever replay an older one.
+const noStore = {
+  "Cache-Control": "private, no-store, max-age=0",
+  Pragma: "no-cache",
+};
 
 function fail(status: number, code: string, error: string) {
   return Response.json({ error, code }, { status, headers: noStore });
@@ -96,8 +104,11 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Live lookup: Epic account + every customer-visible bot's friends summary,
+    // with any incoming request from this customer accepted on the spot. Only
+    // statuses and wait times go back; bot capacity and Epic ids stay here.
     const result = await checkCustomerFriendship(input.customerEpicUsername);
-    return Response.json(result, { headers: noStore });
+    return Response.json(toPublicFriendshipCheck(result), { headers: noStore });
   } catch (error) {
     console.error("check-friendship failed", {
       message: error instanceof Error ? error.message.slice(0, 160) : "error",

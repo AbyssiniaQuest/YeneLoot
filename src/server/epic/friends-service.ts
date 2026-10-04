@@ -5,17 +5,18 @@ import {
   getEpicBotCredentials,
   getResolvedEpicBotCredentials,
 } from "./auth-client";
-import { getDailyGiftingQuota, type GiftingQuotaStatus } from "./quota-tracker";
 import { isCustomerVisibleBot, isLiveSellerAccount } from "@/lib/epic-accounts";
+import type { State } from "@/lib/types";
+import type {
+  FriendshipVerdict,
+  PublicBotFriendship,
+  PublicFriendshipCheck,
+} from "@/lib/friendship-check";
 
-export type FriendshipStatus =
-  | "ELIGIBLE"
-  | "WAITING_PERIOD"
-  | "PENDING_REQUEST"
-  | "NOT_FRIENDS"
-  | "USER_NOT_FOUND"
-  | "SERVICE_UNAVAILABLE";
+export type FriendshipStatus = FriendshipVerdict;
 
+// Internal, per-bot result. Capacity (`effectiveSlots`) stays on the server: it
+// only decides which bot is "best" and whether delivery can start right away.
 export type BotFriendshipDetail = {
   botId: string;
   botUsername: string;
@@ -28,6 +29,8 @@ export type BotFriendshipDetail = {
   effectiveSlots: number;
   maxSlots: number;
   nextRecoveryText: string | null;
+  // Friends for 48h+ AND this bot has capacity to start delivering now.
+  deliveryReady: boolean;
   message?: string;
 };
 
@@ -42,16 +45,23 @@ export type FriendshipCheckResult = {
   hoursRemaining?: number;
   requestDirection?: "INCOMING" | "OUTGOING";
   autoAccepted?: boolean;
-  gifting: GiftingQuotaStatus;
+  deliveryReady: boolean;
   message?: string;
   bots?: BotFriendshipDetail[];
   bestBot?: BotFriendshipDetail;
-  recommendation?: string;
   allBotsUnadded?: boolean;
   hasAnyEligibleBot?: boolean;
+  // When this lookup ran, and whether Epic itself answered it (false only in
+  // environments with no Epic bot connected).
+  checkedAt: string;
+  live: boolean;
 };
 
 const REQUIRED_FRIENDSHIP_HOURS = 48;
+const DEFAULT_BOT_SLOTS = 5;
+// A slow Epic endpoint must never leave a shopper staring at a spinner.
+const EPIC_REQUEST_TIMEOUT_MS = 8000;
+const CLOSED_ORDER_STATUSES = ["COMPLETED", "CANCELLED", "FAILED", "REFUNDED"];
 
 /**
  * Resolves a customer's Epic Games display name to their canonical Account ID.
@@ -71,6 +81,7 @@ export async function resolveEpicAccount(
       {
         method: "GET",
         cache: "no-store",
+        signal: AbortSignal.timeout(EPIC_REQUEST_TIMEOUT_MS),
       },
       targetAccountIdentifier,
     );
@@ -122,6 +133,7 @@ export async function autoAcceptFriendRequest(
       {
         method: "POST",
         cache: "no-store",
+        signal: AbortSignal.timeout(EPIC_REQUEST_TIMEOUT_MS),
       },
       botAccountId,
     );
@@ -160,20 +172,195 @@ async function lookupCustomerAccount(
   return { unavailable: true };
 }
 
+type BotCandidate = {
+  id: string;
+  label?: string | null;
+  displayName?: string | null;
+  epicAccountId?: string | null;
+  accountReference?: string | null;
+  isPrimary?: boolean | null;
+  availableSlots?: number | null;
+  nextRecoveryText?: string | null;
+};
+
+type EpicFriendEntry = { accountId: string; created: string; status?: string };
+
 /**
- * Verifies live friendship between customer and YeneLoot Bot and calculates 48-hour eligibility.
+ * Asks Epic, right now, how one bot stands with the customer: friends (and for
+ * how long), request waiting on either side, or nothing. An incoming request
+ * from the customer is accepted on the spot so the 48-hour timer starts the
+ * moment they type their name. Anything Epic cannot answer is reported as
+ * SERVICE_UNAVAILABLE, never as "not friends".
+ */
+async function evaluateBot(input: {
+  bot: BotCandidate;
+  customerId: string;
+  orders: State["orders"];
+  creds: ReturnType<typeof getEpicBotCredentials>;
+  onlyBot: boolean;
+  fallbackBotUsername: string;
+}): Promise<BotFriendshipDetail> {
+  const { bot, customerId, orders, creds, onlyBot, fallbackBotUsername } = input;
+  const botCreds = await getResolvedEpicBotCredentials(bot.id);
+  const targetAccountId =
+    bot.epicAccountId ||
+    bot.accountReference ||
+    (bot.isPrimary || onlyBot ? creds.accountId : botCreds.accountId);
+  const botUsername =
+    bot.displayName ||
+    bot.label ||
+    botCreds.botUsername ||
+    creds.botUsername ||
+    fallbackBotUsername;
+
+  // Capacity: the bot's configured allowance minus gifts still being delivered.
+  const pendingOrdersCount = orders.filter(
+    (o) =>
+      o.sellerAccountId === bot.id &&
+      o.orderType === "FORTNITE_GIFT" &&
+      !CLOSED_ORDER_STATUSES.includes(o.status),
+  ).length;
+  const rawSlots =
+    typeof bot.availableSlots === "number" ? bot.availableSlots : DEFAULT_BOT_SLOTS;
+  const effectiveSlots = Math.max(0, rawSlots - pendingOrdersCount);
+
+  const make = (
+    status: FriendshipStatus,
+    extra: Partial<BotFriendshipDetail> = {},
+  ): BotFriendshipDetail => ({
+    botId: bot.id,
+    botUsername,
+    botAccountId: targetAccountId || undefined,
+    status,
+    effectiveSlots,
+    maxSlots: DEFAULT_BOT_SLOTS,
+    nextRecoveryText: bot.nextRecoveryText || null,
+    deliveryReady: status === "ELIGIBLE" && effectiveSlots > 0,
+    ...extra,
+  });
+  const unavailable = () =>
+    make("SERVICE_UNAVAILABLE", {
+      message: `We could not verify ${botUsername} right now.`,
+    });
+
+  const hasValidCreds =
+    botCreds.isConfigured ||
+    (creds.isConfigured &&
+      (bot.isPrimary || onlyBot || bot.epicAccountId === creds.accountId));
+  if (!hasValidCreds || !targetAccountId) return unavailable();
+
+  try {
+    const response = await epicAuthClient.fetchWithAuth(
+      `https://friends-public-service-prod.ol.epicgames.com/friends/api/v1/${encodeURIComponent(targetAccountId)}/summary`,
+      {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(EPIC_REQUEST_TIMEOUT_MS),
+      },
+      bot.id || targetAccountId,
+    );
+    if (!response.ok) return unavailable();
+
+    const summary: {
+      friends?: EpicFriendEntry[];
+      incoming?: EpicFriendEntry[];
+      outgoing?: EpicFriendEntry[];
+    } = await response.json();
+
+    // A. Already friends: the 48-hour clock runs from when Epic made them so.
+    const friendRecord = (summary.friends || []).find(
+      (f) => f.accountId === customerId,
+    );
+    if (friendRecord) {
+      const createdTime = Date.parse(friendRecord.created);
+      const elapsedHours = Number.isFinite(createdTime)
+        ? Math.max(0, (Date.now() - createdTime) / 3600000)
+        : 0;
+      if (elapsedHours >= REQUIRED_FRIENDSHIP_HOURS)
+        return make("ELIGIBLE", {
+          elapsedHours: Math.floor(elapsedHours),
+          hoursRemaining: 0,
+          message: `Friends for ${Math.floor(elapsedHours)} hours (48h passed).`,
+        });
+      const hoursRemaining = Math.max(
+        1,
+        Math.ceil(REQUIRED_FRIENDSHIP_HOURS - elapsedHours),
+      );
+      return make("WAITING_PERIOD", {
+        elapsedHours: Math.floor(elapsedHours),
+        hoursRemaining,
+        message: `Friends for ${Math.floor(elapsedHours)}h — ${hoursRemaining}h remaining until gifting unlocks.`,
+      });
+    }
+
+    // B. The customer already asked to be friends: accept it right now.
+    if ((summary.incoming || []).some((r) => r.accountId === customerId)) {
+      if (await autoAcceptFriendRequest(targetAccountId, customerId))
+        return make("WAITING_PERIOD", {
+          elapsedHours: 0,
+          hoursRemaining: REQUIRED_FRIENDSHIP_HOURS,
+          autoAccepted: true,
+          message:
+            "Friend request detected and accepted! The 48-hour cooldown has started.",
+        });
+      return make("PENDING_REQUEST", {
+        requestDirection: "INCOMING",
+        message: `We received your friend request to ${botUsername} and are accepting it now.`,
+      });
+    }
+
+    // C. We asked them: the customer has to accept on Epic's side.
+    if ((summary.outgoing || []).some((r) => r.accountId === customerId))
+      return make("PENDING_REQUEST", {
+        requestDirection: "OUTGOING",
+        message: `${botUsername} sent you a friend request. Accept it in Fortnite or Epic Games Launcher.`,
+      });
+
+    // D. Nothing between them yet.
+    return make("NOT_FRIENDS", {
+      message: `Not friends yet. Please add ${botUsername} on Epic Games.`,
+    });
+  } catch (error) {
+    console.warn("Epic friendship lookup failed for one bot", {
+      bot: bot.id,
+      message: error instanceof Error ? error.message.slice(0, 120) : "error",
+    });
+    return unavailable();
+  }
+}
+
+const NO_BOT_ADDED_MESSAGE =
+  "Not friends yet with our bots. Please add our bot account above to start.";
+
+/**
+ * Live friendship check for a customer: every call asks Epic itself (account
+ * lookup + each bot's friends summary), accepts any request the customer has
+ * already sent, and works out eligibility from that fresh answer. Nothing here
+ * depends on an admin having pressed "Sync".
+ *
+ * `includeBotId` lets an existing order be verified against the bot it is
+ * assigned to even if that bot has since been hidden from new customers.
  */
 export async function checkCustomerFriendship(
   customerEpicUsername: string,
+  options: { includeBotId?: string | null } = {},
 ): Promise<FriendshipCheckResult> {
   const state = await readOperationalState();
   const creds = getEpicBotCredentials(state);
-  const gifting = await getDailyGiftingQuota();
+  const checkedAt = new Date().toISOString();
 
   // Archived (deleted) accounts never take part; hidden, paused or disabled
   // ones are not offered to customers but may still be used for name lookups.
   const liveBots = state.sellerAccounts.filter(isLiveSellerAccount);
   const activeSellerBots = liveBots.filter(isCustomerVisibleBot);
+  const assignedBot = options.includeBotId
+    ? liveBots.find(
+        (a) => a.id === options.includeBotId && !activeSellerBots.includes(a),
+      )
+    : undefined;
+  const candidateBots = assignedBot
+    ? [...activeSellerBots, assignedBot]
+    : activeSellerBots;
 
   const fallbackBotUsername =
     activeSellerBots.find((a) => a.isPrimary)?.displayName ||
@@ -181,38 +368,42 @@ export async function checkCustomerFriendship(
     creds.botUsername ||
     "YeneLootBot";
 
-  // 1. Resolve customer Epic display name (tries every bot's credentials)
+  const unusable = (
+    status: "SERVICE_UNAVAILABLE" | "USER_NOT_FOUND",
+    message: string,
+    customer?: { accountId: string; displayName: string },
+  ): FriendshipCheckResult => ({
+    status,
+    customerEpicUsername: customer?.displayName ?? customerEpicUsername,
+    customerAccountId: customer?.accountId,
+    customerDisplayName: customer?.displayName,
+    botUsername: fallbackBotUsername,
+    botAccountId: creds.accountId,
+    deliveryReady: false,
+    message,
+    bots: [],
+    allBotsUnadded: status === "USER_NOT_FOUND",
+    hasAnyEligibleBot: false,
+    checkedAt,
+    live: creds.isConfigured,
+  });
+
+  // 1. Resolve the customer's Epic display name (tries every bot's credentials)
   const lookup = await lookupCustomerAccount(customerEpicUsername, [
-    ...activeSellerBots.map((a) => a.id),
-    ...liveBots.filter((a) => !activeSellerBots.includes(a)).map((a) => a.id),
+    ...candidateBots.map((a) => a.id),
+    ...liveBots.filter((a) => !candidateBots.includes(a)).map((a) => a.id),
   ]);
-  if (lookup.unavailable) {
-    return {
-      status: "SERVICE_UNAVAILABLE",
-      customerEpicUsername,
-      botUsername: fallbackBotUsername,
-      botAccountId: creds.accountId,
-      gifting,
-      message:
-        "We could not reach Epic Games to verify your friendship right now. You can still place your order, and our team will confirm the friendship before delivery.",
-      bots: [],
-      allBotsUnadded: false,
-      hasAnyEligibleBot: false,
-    };
-  }
+  if (lookup.unavailable)
+    return unusable(
+      "SERVICE_UNAVAILABLE",
+      "We could not reach Epic Games to verify your friendship right now. You can still place your order, and our team will confirm the friendship before delivery.",
+    );
   const customerAccount = lookup.account;
-  if (!customerAccount) {
-    return {
-      status: "USER_NOT_FOUND",
-      customerEpicUsername,
-      botUsername: fallbackBotUsername,
-      botAccountId: creds.accountId,
-      gifting,
-      message: "Epic Games account not found. Please double-check the spelling.",
-      allBotsUnadded: true,
-      hasAnyEligibleBot: false,
-    };
-  }
+  if (!customerAccount)
+    return unusable(
+      "USER_NOT_FOUND",
+      "Epic Games account not found. Please double-check the spelling.",
+    );
 
   const { accountId: customerId, displayName: canonicalDisplayName } =
     customerAccount;
@@ -224,46 +415,48 @@ export async function checkCustomerFriendship(
         r.customerEpicUsernameSnapshot.toLowerCase() ===
         customerEpicUsername.trim().toLowerCase(),
     );
+    const common = {
+      customerEpicUsername: canonicalDisplayName,
+      customerAccountId: customerId,
+      customerDisplayName: canonicalDisplayName,
+      checkedAt,
+      live: false,
+    };
 
     if (existing && existing.sentAt) {
       const sentTime = Date.parse(existing.sentAt);
       const elapsedHours = (Date.now() - sentTime) / (1000 * 60 * 60);
+      const botUsername = existing.sellerDisplayNameSnapshot || fallbackBotUsername;
       if (elapsedHours >= REQUIRED_FRIENDSHIP_HOURS) {
         return {
+          ...common,
           status: "ELIGIBLE",
-          customerEpicUsername: canonicalDisplayName,
-          customerAccountId: customerId,
-          customerDisplayName: canonicalDisplayName,
-          botUsername: existing.sellerDisplayNameSnapshot || fallbackBotUsername,
+          botUsername,
           elapsedHours: Math.floor(elapsedHours),
           hoursRemaining: 0,
-          gifting,
+          deliveryReady: true,
           hasAnyEligibleBot: true,
           allBotsUnadded: false,
         };
       }
       return {
+        ...common,
         status: "WAITING_PERIOD",
-        customerEpicUsername: canonicalDisplayName,
-        customerAccountId: customerId,
-        customerDisplayName: canonicalDisplayName,
-        botUsername: existing.sellerDisplayNameSnapshot || fallbackBotUsername,
+        botUsername,
         elapsedHours: Math.floor(elapsedHours),
         hoursRemaining: Math.ceil(REQUIRED_FRIENDSHIP_HOURS - elapsedHours),
-        gifting,
+        deliveryReady: false,
         hasAnyEligibleBot: false,
         allBotsUnadded: false,
       };
     }
 
     return {
+      ...common,
       status: "NOT_FRIENDS",
-      customerEpicUsername: canonicalDisplayName,
-      customerAccountId: customerId,
-      customerDisplayName: canonicalDisplayName,
       botUsername: fallbackBotUsername,
-      gifting,
-      message: "Add this bot account on Epic Games to start the 48-hour gifting timer.",
+      deliveryReady: false,
+      message: NO_BOT_ADDED_MESSAGE,
       allBotsUnadded: true,
       hasAnyEligibleBot: false,
     };
@@ -272,25 +465,16 @@ export async function checkCustomerFriendship(
   // 2. Candidate bots: strictly the active, visible accounts accepting orders
   // (isEnabled, status ACTIVE, acceptNewOrders). The built-in env bot is only
   // used when no seller accounts exist at all.
-  if (activeSellerBots.length === 0 && liveBots.length > 0) {
-    return {
-      status: "SERVICE_UNAVAILABLE",
-      customerEpicUsername: canonicalDisplayName,
-      customerAccountId: customerId,
-      customerDisplayName: canonicalDisplayName,
-      botUsername: fallbackBotUsername,
-      gifting,
-      message:
-        "Our Epic gifting accounts are not accepting new orders right now. Please check back soon.",
-      bots: [],
-      allBotsUnadded: false,
-      hasAnyEligibleBot: false,
-    };
-  }
+  if (candidateBots.length === 0 && liveBots.length > 0)
+    return unusable(
+      "SERVICE_UNAVAILABLE",
+      "Our Epic gifting accounts are not accepting new orders right now. Please check back soon.",
+      customerAccount,
+    );
 
-  const botsToEvaluate =
-    activeSellerBots.length > 0
-      ? activeSellerBots
+  const botsToEvaluate: BotCandidate[] =
+    candidateBots.length > 0
+      ? candidateBots
       : [
           {
             id: "primary-bot",
@@ -298,338 +482,77 @@ export async function checkCustomerFriendship(
             displayName: fallbackBotUsername,
             accountReference: creds.accountId,
             epicAccountId: creds.accountId,
-            isEnabled: true,
-            isActive: true,
             isPrimary: true,
-            priority: 1,
-            status: "ACTIVE" as const,
-            acceptNewOrders: true,
-            availableSlots: 5,
-            notes: null,
-            region: "GLOBAL",
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            lastCheckedAt: null,
+            availableSlots: DEFAULT_BOT_SLOTS,
           },
         ];
 
-  // 3. Evaluate live friendship and quota for each bot
-  const botDetails: BotFriendshipDetail[] = [];
-
-  for (const bot of botsToEvaluate) {
-    const botCreds = await getResolvedEpicBotCredentials(bot.id);
-    const targetAccountId =
-      bot.epicAccountId ||
-      bot.accountReference ||
-      (bot.isPrimary || botsToEvaluate.length === 1
-        ? creds.accountId
-        : botCreds.accountId);
-    const botUsername =
-      bot.displayName ||
-      bot.label ||
-      botCreds.botUsername ||
-      creds.botUsername ||
-      fallbackBotUsername;
-
-    // Calculate effective available slots for this bot, accounting for active in-progress orders
-    const pendingOrdersCount = state.orders.filter(
-      (o) =>
-        o.sellerAccountId === bot.id &&
-        o.orderType === "FORTNITE_GIFT" &&
-        !["COMPLETED", "CANCELLED", "FAILED", "REFUNDED"].includes(o.status),
-    ).length;
-    const rawSlots =
-      typeof bot.availableSlots === "number" ? bot.availableSlots : 5;
-    const effectiveSlots = Math.max(0, rawSlots - pendingOrdersCount);
-    const nextRecoveryText = bot.nextRecoveryText || null;
-
-    const hasValidCreds =
-      botCreds.isConfigured ||
-      (creds.isConfigured &&
-        (bot.isPrimary ||
-          botsToEvaluate.length === 1 ||
-          bot.epicAccountId === creds.accountId));
-
-    if (!hasValidCreds || !targetAccountId) {
-      botDetails.push({
-        botId: bot.id,
-        botUsername,
-        botAccountId: targetAccountId || undefined,
-        status: "NOT_FRIENDS",
-        effectiveSlots,
-        maxSlots: 5,
-        nextRecoveryText,
-        message: `Add ${botUsername} on Epic Games to start the 48-hour gifting timer.`,
-      });
-      continue;
-    }
-
-    try {
-      const summaryUrl = `https://friends-public-service-prod.ol.epicgames.com/friends/api/v1/${encodeURIComponent(targetAccountId)}/summary`;
-      const response = await epicAuthClient.fetchWithAuth(
-        summaryUrl,
-        {
-          method: "GET",
-          cache: "no-store",
-        },
-        bot.id || targetAccountId,
-      );
-
-      if (!response.ok) {
-        botDetails.push({
-          botId: bot.id,
-          botUsername,
-          botAccountId: targetAccountId,
-          status: "NOT_FRIENDS",
-          effectiveSlots,
-          maxSlots: 5,
-          nextRecoveryText,
-          message: `Could not verify friendship with ${botUsername}.`,
-        });
-        continue;
-      }
-
-      const summary: {
-        friends?: Array<{ accountId: string; created: string; status?: string }>;
-        incoming?: Array<{ accountId: string; created: string; status?: string }>;
-        outgoing?: Array<{ accountId: string; created: string; status?: string }>;
-      } = await response.json();
-
-      const friendsList = summary.friends || [];
-      const incomingList = summary.incoming || [];
-      const outgoingList = summary.outgoing || [];
-
-      // A. Already Friends
-      const friendRecord = friendsList.find((f) => f.accountId === customerId);
-      if (friendRecord) {
-        const createdTime = Date.parse(friendRecord.created);
-        const now = Date.now();
-        const elapsedHours = Number.isFinite(createdTime)
-          ? (now - createdTime) / (1000 * 60 * 60)
-          : 0;
-
-        if (elapsedHours >= REQUIRED_FRIENDSHIP_HOURS) {
-          botDetails.push({
-            botId: bot.id,
-            botUsername,
-            botAccountId: targetAccountId,
-            status: "ELIGIBLE",
-            elapsedHours: Math.floor(elapsedHours),
-            hoursRemaining: 0,
-            effectiveSlots,
-            maxSlots: 5,
-            nextRecoveryText,
-            message: `Friends for ${Math.floor(elapsedHours)} hours (48h passed) — Ready for immediate delivery!`,
-          });
-          continue;
-        }
-
-        const hoursRemaining = Math.max(
-          1,
-          Math.ceil(REQUIRED_FRIENDSHIP_HOURS - elapsedHours),
-        );
-        botDetails.push({
-          botId: bot.id,
-          botUsername,
-          botAccountId: targetAccountId,
-          status: "WAITING_PERIOD",
-          elapsedHours: Math.floor(elapsedHours),
-          hoursRemaining,
-          effectiveSlots,
-          maxSlots: 5,
-          nextRecoveryText,
-          message: `Friends for ${Math.floor(elapsedHours)}h — ${hoursRemaining}h remaining until gifting unlocks.`,
-        });
-        continue;
-      }
-
-      // B. Incoming Friend Request -> Auto-accept
-      const incomingRecord = incomingList.find((r) => r.accountId === customerId);
-      if (incomingRecord) {
-        const accepted = await autoAcceptFriendRequest(targetAccountId, customerId);
-        if (accepted) {
-          botDetails.push({
-            botId: bot.id,
-            botUsername,
-            botAccountId: targetAccountId,
-            status: "WAITING_PERIOD",
-            elapsedHours: 0,
-            hoursRemaining: REQUIRED_FRIENDSHIP_HOURS,
-            autoAccepted: true,
-            effectiveSlots,
-            maxSlots: 5,
-            nextRecoveryText,
-            message: "Friend request automatically accepted! The 48-hour gifting timer has started.",
-          });
-          continue;
-        }
-        botDetails.push({
-          botId: bot.id,
-          botUsername,
-          botAccountId: targetAccountId,
-          status: "PENDING_REQUEST",
-          requestDirection: "INCOMING",
-          effectiveSlots,
-          maxSlots: 5,
-          nextRecoveryText,
-          message: "Friend request received. We are accepting it now.",
-        });
-        continue;
-      }
-
-      // C. Outgoing Friend Request
-      const outgoingRecord = outgoingList.find((r) => r.accountId === customerId);
-      if (outgoingRecord) {
-        botDetails.push({
-          botId: bot.id,
-          botUsername,
-          botAccountId: targetAccountId,
-          status: "PENDING_REQUEST",
-          requestDirection: "OUTGOING",
-          effectiveSlots,
-          maxSlots: 5,
-          nextRecoveryText,
-          message: `Friend request sent to your Epic account from ${botUsername}. Please accept it in Fortnite or Epic Games Launcher.`,
-        });
-        continue;
-      }
-
-      // D. Not Friends
-      botDetails.push({
-        botId: bot.id,
-        botUsername,
-        botAccountId: targetAccountId,
-        status: "NOT_FRIENDS",
-        effectiveSlots,
-        maxSlots: 5,
-        nextRecoveryText,
-        message: `Not friends yet. Please send a friend request to ${botUsername} on Epic Games.`,
-      });
-    } catch {
-      botDetails.push({
-        botId: bot.id,
-        botUsername,
-        botAccountId: targetAccountId,
-        status: "NOT_FRIENDS",
-        effectiveSlots,
-        maxSlots: 5,
-        nextRecoveryText,
-        message: `Could not verify friendship with ${botUsername}.`,
-      });
-    }
-  }
-
-  // 4. Select Best Bot
-  const eligibleWithSlots = botDetails.filter(
-    (b) => b.status === "ELIGIBLE" && b.effectiveSlots > 0,
+  // 3. Ask Epic about every bot at the same time, so a customer with several
+  // bots waits for the slowest one, not for all of them in turn.
+  const botDetails = await Promise.all(
+    botsToEvaluate.map((bot) =>
+      evaluateBot({
+        bot,
+        customerId,
+        orders: state.orders,
+        creds,
+        onlyBot: botsToEvaluate.length === 1,
+        fallbackBotUsername,
+      }),
+    ),
   );
-  const eligibleZeroSlots = botDetails.filter(
-    (b) => b.status === "ELIGIBLE" && b.effectiveSlots === 0,
+
+  // 4. Pick the bot to show first: a friend who can deliver now, then any other
+  // friend, then the shortest wait, then a pending request, then "not added".
+  const byStatus = (status: FriendshipStatus) =>
+    botDetails.filter((b) => b.status === status);
+  const eligible = byStatus("ELIGIBLE").sort(
+    (a, b) =>
+      Number(b.deliveryReady) - Number(a.deliveryReady) ||
+      b.effectiveSlots - a.effectiveSlots,
   );
-  const waitingBots = botDetails.filter((b) => b.status === "WAITING_PERIOD");
-  const pendingBots = botDetails.filter((b) => b.status === "PENDING_REQUEST");
+  const waiting = byStatus("WAITING_PERIOD").sort(
+    (a, b) =>
+      (a.hoursRemaining ?? REQUIRED_FRIENDSHIP_HOURS) -
+      (b.hoursRemaining ?? REQUIRED_FRIENDSHIP_HOURS),
+  );
+  const bestBot =
+    eligible[0] ??
+    waiting[0] ??
+    byStatus("PENDING_REQUEST")[0] ??
+    byStatus("NOT_FRIENDS")[0] ??
+    botDetails[0];
 
-  let bestBot: BotFriendshipDetail;
-  if (eligibleWithSlots.length > 0) {
-    eligibleWithSlots.sort((a, b) => b.effectiveSlots - a.effectiveSlots);
-    bestBot = eligibleWithSlots[0];
-  } else if (eligibleZeroSlots.length > 0) {
-    bestBot = eligibleZeroSlots[0];
-  } else if (waitingBots.length > 0) {
-    waitingBots.sort(
-      (a, b) => (a.hoursRemaining ?? 48) - (b.hoursRemaining ?? 48),
-    );
-    bestBot = waitingBots[0];
-  } else if (pendingBots.length > 0) {
-    bestBot = pendingBots[0];
-  } else {
-    bestBot = botDetails[0];
-  }
+  // 5. One verdict. If some bot could not be checked and none of the others
+  // shows a friendship, we cannot honestly tell the customer "not friends".
+  const anyUnavailable = botDetails.some((b) => b.status === "SERVICE_UNAVAILABLE");
+  const status: FriendshipStatus =
+    (bestBot.status === "NOT_FRIENDS" && anyUnavailable) ||
+    bestBot.status === "SERVICE_UNAVAILABLE"
+      ? "SERVICE_UNAVAILABLE"
+      : bestBot.status;
 
-  // 5. Formulate Messaging and Recommendation adhering to 48h Epic policy
-  let message = bestBot.message || "";
-  let recommendation: string | undefined = undefined;
-
-  const hasAnyEligibleBot = botDetails.some((b) => b.status === "ELIGIBLE");
-  const allBotsUnadded = botDetails.every((b) => b.status === "NOT_FRIENDS");
-
-  if (bestBot.status === "ELIGIBLE") {
-    if (bestBot.effectiveSlots > 0) {
-      message = `You are already friends with ${bestBot.botUsername}! Your order can be delivered immediately.`;
-      const unadded = botDetails.filter(
-        (b) => b.botId !== bestBot.botId && b.status === "NOT_FRIENDS",
-      );
-      if (unadded.length > 0) {
-        const unaddedNames = unadded.map((b) => b.botUsername).join(", ");
-        recommendation = `Tip: Also send a friend request to ${unaddedNames} now. A backup account protects you from daily gift-slot limits on future orders.`;
-      }
-    } else {
-      // Best bot is eligible, but has 0 slots left today!
-      const recoveryText =
-        bestBot.nextRecoveryText ||
-        (gifting.nextAvailableSlotInHours
-          ? `in approx. ${gifting.nextAvailableSlotInHours}h`
-          : "soon");
-      message = `Today's instant gifting slots for ${bestBot.botUsername} are full (${recoveryText}). You can place your order now, and delivery will queue automatically once the daily reset clears.`;
-
-      // Check if other bots have slots, but customer has not added them
-      const otherBotsWithSlots = botDetails.filter(
-        (b) =>
-          b.botId !== bestBot.botId &&
-          b.effectiveSlots > 0 &&
-          b.status !== "ELIGIBLE",
-      );
-      if (otherBotsWithSlots.length > 0) {
-        const otherNames = otherBotsWithSlots
-          .map((b) => b.botUsername)
-          .join(", ");
-        recommendation = `Note: ${otherNames} currently has available gift slots, but you have not added them on Epic Games yet. Because Epic Games enforces a mandatory 48-hour friendship waiting period for new friends, adding ${otherNames} now will not provide instant delivery today, but adding them now will prepare you for instant delivery on future orders.`;
-      }
-    }
-  } else if (bestBot.status === "WAITING_PERIOD") {
-    message = `Friends with ${bestBot.botUsername} for ${bestBot.elapsedHours ?? 0}h — ${bestBot.hoursRemaining ?? 48}h remaining until gifting unlocks.`;
-    const unadded = botDetails.filter(
-      (b) => b.botId !== bestBot.botId && b.status === "NOT_FRIENDS",
-    );
-    if (unadded.length > 0) {
-      const unaddedNames = unadded.map((b) => b.botUsername).join(", ");
-      recommendation = `Tip: Also add ${unaddedNames} on Epic Games now so their 48-hour timers run simultaneously.`;
-    }
-  } else if (bestBot.status === "PENDING_REQUEST") {
-    message = `Friend request pending with ${bestBot.botUsername} (${bestBot.requestDirection === "OUTGOING" ? "sent to your account" : "received"}). Please accept it in Fortnite or Epic Games Launcher.`;
-  } else {
-    // All or best bot is NOT_FRIENDS
-    const names = botDetails.map((b) => b.botUsername).join(" or ");
-    message = `Not friends yet. Send a friend request to ${names} on Epic Games to begin the 48-hour gifting countdown.`;
-    recommendation = `Send a friend request to ${names} on Epic Games.`;
-  }
-
-  // Adjust gifting quota to reflect best bot
-  let nextHours = gifting.nextAvailableSlotInHours;
-  if ((!nextHours || nextHours <= 0) && bestBot.effectiveSlots === 0) {
-    const matchingBot = state.sellerAccounts.find((a) => a.id === bestBot.botId);
-    const nextResetMs = matchingBot?.activeGifts?.reduce(
-      (min, g) => (!min || g.resetsAtMs < min ? g.resetsAtMs : min),
-      0,
-    );
-    if (nextResetMs && nextResetMs > Date.now()) {
-      nextHours = Math.max(1, Math.ceil((nextResetMs - Date.now()) / (1000 * 60 * 60)));
-    } else {
-      const tomorrowUtc = new Date();
-      tomorrowUtc.setUTCHours(24, 0, 0, 0);
-      nextHours = Math.max(1, Math.ceil((tomorrowUtc.getTime() - Date.now()) / (1000 * 60 * 60)));
-    }
-  }
-
-  const adjustedGifting: GiftingQuotaStatus = {
-    ...gifting,
-    giftingAvailable: bestBot.effectiveSlots > 0,
-    remainingSlots: bestBot.effectiveSlots,
-    nextAvailableSlotInHours: nextHours ?? null,
-  };
+  let message: string;
+  if (status === "ELIGIBLE")
+    message = bestBot.deliveryReady
+      ? `You are already friends with ${bestBot.botUsername}! Ready for immediate delivery.`
+      : `You are already friends with ${bestBot.botUsername}! Your order will be delivered automatically in our next delivery window.`;
+  else if (status === "WAITING_PERIOD")
+    message = bestBot.autoAccepted
+      ? "Friend request detected and accepted! 48h cooldown started."
+      : `Friends with ${bestBot.botUsername} for ${bestBot.elapsedHours ?? 0}h — ${bestBot.hoursRemaining ?? REQUIRED_FRIENDSHIP_HOURS}h remaining until gifting unlocks.`;
+  else if (status === "PENDING_REQUEST")
+    message =
+      bestBot.requestDirection === "OUTGOING"
+        ? `${bestBot.botUsername} sent you a friend request. Accept it in Fortnite or Epic Games Launcher to start the 48-hour countdown.`
+        : `We received your friend request to ${bestBot.botUsername} and are accepting it now.`;
+  else if (status === "NOT_FRIENDS") message = NO_BOT_ADDED_MESSAGE;
+  else
+    message =
+      "We could not verify our Epic accounts right now. You can still place your order, and our team will confirm the friendship before delivery.";
 
   return {
-    status: bestBot.status,
+    status,
     customerEpicUsername: canonicalDisplayName,
     customerAccountId: customerId,
     customerDisplayName: canonicalDisplayName,
@@ -639,13 +562,51 @@ export async function checkCustomerFriendship(
     hoursRemaining: bestBot.hoursRemaining,
     requestDirection: bestBot.requestDirection,
     autoAccepted: bestBot.autoAccepted,
-    gifting: adjustedGifting,
+    deliveryReady: status === "ELIGIBLE" && bestBot.deliveryReady,
     message,
     bots: botDetails,
     bestBot,
-    recommendation,
-    allBotsUnadded,
-    hasAnyEligibleBot,
+    allBotsUnadded: botDetails.every((b) => b.status === "NOT_FRIENDS"),
+    hasAnyEligibleBot: botDetails.some((b) => b.status === "ELIGIBLE"),
+    checkedAt,
+    live: true,
+  };
+}
+
+const publicBot = (b: BotFriendshipDetail): PublicBotFriendship => ({
+  botId: b.botId,
+  botUsername: b.botUsername,
+  status: b.status,
+  elapsedHours: b.elapsedHours,
+  hoursRemaining: b.hoursRemaining,
+  requestDirection: b.requestDirection,
+  autoAccepted: b.autoAccepted,
+  deliveryReady: b.deliveryReady,
+  message: b.message,
+});
+
+/**
+ * What a shopper's browser may receive: statuses and wait times only. Bot
+ * capacity, Epic account ids and every internal counter stay on the server.
+ */
+export function toPublicFriendshipCheck(
+  result: FriendshipCheckResult,
+): PublicFriendshipCheck {
+  return {
+    status: result.status,
+    customerEpicUsername: result.customerEpicUsername,
+    customerDisplayName: result.customerDisplayName,
+    botUsername: result.botUsername,
+    elapsedHours: result.elapsedHours,
+    hoursRemaining: result.hoursRemaining,
+    requestDirection: result.requestDirection,
+    autoAccepted: result.autoAccepted,
+    deliveryReady: result.deliveryReady,
+    message: result.message,
+    bots: result.bots?.map(publicBot),
+    bestBot: result.bestBot ? publicBot(result.bestBot) : undefined,
+    checkedAt: result.checkedAt,
+    live: result.live,
   };
 }
 

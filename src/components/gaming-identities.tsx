@@ -8,7 +8,7 @@ import {
   UserPlus,
   UserCheck,
   AlertCircle,
-  AlertTriangle,
+  HelpCircle,
   Copy,
   Check,
   Loader2,
@@ -19,6 +19,10 @@ import type {
 } from "@/lib/epic-types";
 import type { OrderType, Settings } from "@/lib/types";
 import { allowedIdentity } from "@/lib/epic-workflow";
+import type {
+  PublicBotFriendship,
+  PublicFriendshipCheck,
+} from "@/lib/friendship-check";
 
 export type LinkedIdentityInput = {
   platformId: string;
@@ -26,56 +30,11 @@ export type LinkedIdentityInput = {
   customPlatformName?: string;
 };
 
-export type BotFriendshipDetail = {
-  botId: string;
-  botUsername: string;
-  botAccountId?: string;
-  status:
-    | "ELIGIBLE"
-    | "WAITING_PERIOD"
-    | "PENDING_REQUEST"
-    | "NOT_FRIENDS"
-    | "USER_NOT_FOUND"
-    | "SERVICE_UNAVAILABLE";
-  elapsedHours?: number;
-  hoursRemaining?: number;
-  requestDirection?: "INCOMING" | "OUTGOING";
-  autoAccepted?: boolean;
-  effectiveSlots: number;
-  maxSlots: number;
-  nextRecoveryText: string | null;
-  message?: string;
-};
+export type BotFriendshipDetail = PublicBotFriendship;
+export type FriendshipCheckState = PublicFriendshipCheck;
 
-export type FriendshipCheckState = {
-  status:
-    | "ELIGIBLE"
-    | "WAITING_PERIOD"
-    | "PENDING_REQUEST"
-    | "NOT_FRIENDS"
-    | "USER_NOT_FOUND"
-    | "SERVICE_UNAVAILABLE";
-  customerEpicUsername: string;
-  botUsername: string;
-  botAccountId?: string;
-  elapsedHours?: number;
-  hoursRemaining?: number;
-  requestDirection?: "INCOMING" | "OUTGOING";
-  autoAccepted?: boolean;
-  gifting?: {
-    giftingAvailable: boolean;
-    remainingSlots: number;
-    maxSlots?: number;
-    nextAvailableSlotInHours: number | null;
-    message: string | null;
-  };
-  message?: string;
-  bots?: BotFriendshipDetail[];
-  bestBot?: BotFriendshipDetail;
-  recommendation?: string;
-  allBotsUnadded?: boolean;
-  hasAnyEligibleBot?: boolean;
-};
+const WAIT_POLICY =
+  "Epic Games requires 48 hours of friendship before gifts can be received. You can place your order now, and we will deliver it as soon as the timer completes.";
 
 export function GamingIdentityFields({
   epic,
@@ -101,8 +60,6 @@ export function GamingIdentityFields({
     id: string;
     label: string;
     displayName: string;
-    availableSlots?: number | null;
-    nextRecoveryText?: string | null;
     isPrimary?: boolean;
   }>;
   onFriendshipCheck?: (
@@ -120,33 +77,37 @@ export function GamingIdentityFields({
   const [checkError, setCheckError] = useState<string | null>(null);
   const [copiedBot, setCopiedBot] = useState<string | null>(null);
 
+  // Every change to the typed name starts a brand new live lookup against Epic.
+  // The previous answer is dropped at once, so a result for one name can never
+  // sit next to (or unlock checkout for) a different name.
+  const trimmedEpic = epic.trim();
   useEffect(() => {
-    const trimmed = epic.trim();
-    if (trimmed.length < 3) {
-      const resetTimer = setTimeout(() => {
-        setCheckResult(null);
-        setCheckError(null);
-        setChecking(false);
-        onFriendshipCheck?.(null, null);
-      }, 0);
-      return () => clearTimeout(resetTimer);
-    }
+    const clearTimer = setTimeout(() => {
+      setCheckResult(null);
+      setCheckError(null);
+      onFriendshipCheck?.(null, null);
+      setChecking(trimmedEpic.length >= 3);
+    }, 0);
+    if (trimmedEpic.length < 3)
+      return () => {
+        clearTimeout(clearTimer);
+      };
 
     // A newer keystroke cancels the previous lookup so a slow, stale answer
     // can never overwrite the badge for the name currently typed.
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setChecking(true);
-      setCheckError(null);
       try {
         const res = await fetch("/api/epic/check-friendship", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ customerEpicUsername: trimmed }),
+          body: JSON.stringify({ customerEpicUsername: trimmedEpic }),
+          cache: "no-store",
           signal: controller.signal,
         });
         if (res.ok) {
-          const data = await res.json();
+          const data: FriendshipCheckState = await res.json();
           setCheckResult(data);
           onFriendshipCheck?.(data.status ?? null, data.bestBot ?? null);
         } else {
@@ -173,10 +134,11 @@ export function GamingIdentityFields({
     }, 400);
 
     return () => {
+      clearTimeout(clearTimer);
       clearTimeout(timer);
       controller.abort();
     };
-  }, [epic]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [trimmedEpic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -199,22 +161,30 @@ export function GamingIdentityFields({
     });
   };
 
-  // Determine which bots to display in top helper cards
+  // The bot accounts to add: just names, nothing about their internal capacity.
   const displayBots =
     activeBots.length > 0
-      ? activeBots
+      ? activeBots.map((b) => ({ id: b.id, displayName: b.displayName }))
       : checkResult?.bots?.map((b) => ({
           id: b.botId,
-          label: b.botUsername,
           displayName: b.botUsername,
-          availableSlots: b.effectiveSlots,
-          nextRecoveryText: b.nextRecoveryText,
-          isPrimary: false,
         })) || [];
+
+  const botName = checkResult?.bestBot?.botUsername || checkResult?.botUsername;
+  // Per-bot breakdown only when it adds information: several bots, at least one
+  // of which Epic could actually answer for.
+  const breakdown =
+    checkResult &&
+    checkResult.status !== "USER_NOT_FOUND" &&
+    checkResult.bots &&
+    checkResult.bots.length > 1 &&
+    checkResult.bots.some((b) => b.status !== "SERVICE_UNAVAILABLE")
+      ? checkResult.bots
+      : null;
 
   return (
     <section className="form-stack">
-      {/* 1. Copyable Bot Account Cards at top */}
+      {/* 1. Copyable Bot Account Cards at top: the name and a Copy button only */}
       {displayBots.length > 0 && (
         <div className="epic-bot-intro-card">
           <div className="epic-bot-intro-header">
@@ -229,11 +199,6 @@ export function GamingIdentityFields({
               <div key={bot.id} className="epic-bot-card">
                 <div className="epic-bot-card-info">
                   <span className="epic-bot-card-name">{bot.displayName}</span>
-                  <span className="epic-bot-card-slots">
-                    {typeof bot.availableSlots === "number"
-                      ? `${bot.availableSlots}/5 daily gift slots ready`
-                      : "Daily gift slots ready"}
-                  </span>
                 </div>
                 <button
                   type="button"
@@ -274,9 +239,14 @@ export function GamingIdentityFields({
         <small>{settings.epicNameHelp}</small>
       </label>
 
-      {/* 3. Live Friendship Verification Status Badges */}
+      {/* 3. Live friendship status: one banner, plus a clean per-bot list */}
       {checking && (
-        <div className="epic-status-badge status-checking">
+        <div
+          className="epic-status-badge status-checking"
+          role="status"
+          data-testid="epic-friendship-status"
+          data-status="CHECKING"
+        >
           <div className="epic-status-header">
             <Loader2 size={16} className="animate-spin" />
             <span>Checking Epic Games friendship status…</span>
@@ -285,7 +255,12 @@ export function GamingIdentityFields({
       )}
 
       {!checking && checkError && !checkResult && (
-        <div className="epic-status-badge status-not-found" role="status">
+        <div
+          className="epic-status-badge status-not-found"
+          role="status"
+          data-testid="epic-friendship-status"
+          data-status="ERROR"
+        >
           <div className="epic-status-header">
             <AlertCircle size={16} />
             <span>Friendship check unavailable</span>
@@ -298,98 +273,95 @@ export function GamingIdentityFields({
         <>
           {checkResult.status === "ELIGIBLE" && (
             <div
-              className={`epic-status-badge ${
-                checkResult.bestBot?.effectiveSlots === 0 ||
-                (checkResult.gifting && !checkResult.gifting.giftingAvailable)
-                  ? "status-waiting"
-                  : "status-eligible"
-              }`}
+              className="epic-status-badge status-eligible"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="ELIGIBLE"
             >
               <div className="epic-status-header">
-                {checkResult.bestBot?.effectiveSlots === 0 ||
-                (checkResult.gifting && !checkResult.gifting.giftingAvailable) ? (
-                  <Clock size={16} />
-                ) : (
-                  <CheckCircle2 size={16} />
-                )}
+                <CheckCircle2 size={16} />
                 <span>
-                  {checkResult.bestBot?.effectiveSlots === 0 ||
-                  (checkResult.gifting && !checkResult.gifting.giftingAvailable)
-                    ? `Verified Friend with ${checkResult.bestBot?.botUsername || checkResult.botUsername} — Daily slots limit reached`
-                    : `You are already friends with ${checkResult.bestBot?.botUsername || checkResult.botUsername}! Ready for immediate delivery.`}
+                  {`You are already friends with ${botName}!`}
+                  {checkResult.deliveryReady !== false &&
+                    " Ready for immediate delivery"}
                 </span>
               </div>
               <p>
-                {checkResult.bestBot?.effectiveSlots === 0 ||
-                (checkResult.gifting && !checkResult.gifting.giftingAvailable)
-                  ? checkResult.message ||
-                    "Today's 5/5 instant gift slots are currently full. You can place your order now, and delivery will queue automatically once the daily reset clears."
-                  : `You meet all Epic Games gifting requirements (friends for ${checkResult.elapsedHours ?? 48}h). Your items will be gifted as soon as payment is confirmed.`}
+                {checkResult.deliveryReady !== false
+                  ? "You meet all Epic Games gifting requirements. Your items will be gifted as soon as payment is confirmed."
+                  : "You meet all Epic Games gifting requirements. Your order will be delivered automatically in our next delivery window."}
               </p>
             </div>
           )}
 
           {checkResult.status === "WAITING_PERIOD" && (
-            <div className="epic-status-badge status-waiting">
+            <div
+              className="epic-status-badge status-waiting"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="WAITING_PERIOD"
+            >
               <div className="epic-status-header">
                 <Clock size={16} />
                 <span>
-                  Friends for {checkResult.elapsedHours ?? 0}h — {checkResult.hoursRemaining ?? 48}h remaining until gifting unlocks.
+                  {checkResult.autoAccepted
+                    ? "Friend request detected and accepted! 48h cooldown started"
+                    : `Friends with ${botName} for ${checkResult.elapsedHours ?? 0}h — ${checkResult.hoursRemaining ?? 48}h remaining until gifting unlocks.`}
                 </span>
               </div>
-              <p>
-                Epic Games enforces a 48-hour friendship policy before gifts can be received. You can place your order now, and our system will deliver it as soon as the timer completes.
-              </p>
+              <p>{WAIT_POLICY}</p>
             </div>
           )}
 
           {checkResult.status === "PENDING_REQUEST" && (
-            <div className="epic-status-badge status-pending">
+            <div
+              className="epic-status-badge status-pending"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="PENDING_REQUEST"
+            >
               <div className="epic-status-header">
                 <UserCheck size={16} />
                 <span>
-                  Friend request pending ({checkResult.requestDirection === "OUTGOING" ? "sent to your account" : "received"}).
+                  {checkResult.requestDirection === "OUTGOING"
+                    ? `${botName} sent you a friend request.`
+                    : `Friend request received by ${botName}.`}
                 </span>
               </div>
               <p>
-                Please check your Epic Games Launcher or Fortnite friend notifications to accept friendship with <strong>{checkResult.botUsername}</strong>.
+                {checkResult.requestDirection === "OUTGOING"
+                  ? "Accept it in Epic Games Launcher or Fortnite to start the 48-hour countdown."
+                  : "We are accepting it now. Check again in a moment."}
               </p>
             </div>
           )}
 
           {checkResult.status === "NOT_FRIENDS" && (
-            <div className="epic-status-badge status-not-friends">
+            <div
+              className="epic-status-badge status-not-friends"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="NOT_FRIENDS"
+            >
               <div className="epic-status-header">
                 <UserPlus size={16} />
-                <span>Not friends yet with {checkResult.botUsername}.</span>
+                <span>
+                  Not friends yet with our bots. Please add our bot account above to start
+                </span>
               </div>
               <p>
-                Send a friend request to our Epic account on Epic Games to begin the 48-hour gifting countdown:
+                Once you send the request we accept it automatically and the 48-hour countdown begins.
               </p>
-              <div className="epic-bot-copy-row">
-                <button
-                  type="button"
-                  className={`epic-bot-copy-btn${copiedBot === checkResult.botUsername ? " is-copied" : ""}`}
-                  onClick={() => handleCopyBot(checkResult.botUsername)}
-                  aria-live="polite"
-                >
-                  {copiedBot === checkResult.botUsername ? (
-                    <Check size={14} />
-                  ) : (
-                    <Copy size={14} />
-                  )}
-                  <span>
-                    {copiedBot === checkResult.botUsername
-                      ? "Copied! ✓"
-                      : `Copy "${checkResult.botUsername}"`}
-                  </span>
-                </button>
-              </div>
             </div>
           )}
 
           {checkResult.status === "SERVICE_UNAVAILABLE" && (
-            <div className="epic-status-badge status-not-found" role="status">
+            <div
+              className="epic-status-badge status-not-found"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="SERVICE_UNAVAILABLE"
+            >
               <div className="epic-status-header">
                 <AlertCircle size={16} />
                 <span>Friendship check unavailable</span>
@@ -402,7 +374,12 @@ export function GamingIdentityFields({
           )}
 
           {checkResult.status === "USER_NOT_FOUND" && (
-            <div className="epic-status-badge status-not-found">
+            <div
+              className="epic-status-badge status-not-found"
+              role="status"
+              data-testid="epic-friendship-status"
+              data-status="USER_NOT_FOUND"
+            >
               <div className="epic-status-header">
                 <AlertCircle size={16} />
                 <span>Epic Games account not found. Please check spelling.</span>
@@ -413,74 +390,44 @@ export function GamingIdentityFields({
             </div>
           )}
 
-          {/* Truthful Multi-Bot Recommendation Notice (Never falsely claims instant delivery for unadded bots) */}
-          {checkResult.recommendation &&
-            checkResult.status !== "SERVICE_UNAVAILABLE" && (
-            <div className="epic-recommendation-box">
-              <AlertCircle size={16} />
-              <span>{checkResult.recommendation}</span>
-            </div>
-          )}
-
-          {/* Multi-Bot Breakdown Details */}
-          {checkResult.bots && checkResult.bots.length > 1 && (
-            <div className="epic-bot-breakdown-list">
-              {checkResult.bots.map((b) => (
-                <div key={b.botId} className="epic-bot-breakdown-item">
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <strong style={{ color: "var(--text)" }}>{b.botUsername}</strong>
-                    <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
-                      ({b.effectiveSlots}/5 slots)
+          {/* Several bots: each one's friendship status, nothing else */}
+          {breakdown && (
+            <ul
+              className="epic-bot-breakdown-list"
+              aria-label="Friendship status with each of our accounts"
+            >
+              {breakdown.map((b) => (
+                <li key={b.botId} className="epic-bot-breakdown-item">
+                  <strong>{b.botUsername}</strong>
+                  {b.status === "ELIGIBLE" && (
+                    <span className="epic-pill pill-eligible">
+                      <CheckCircle2 size={12} /> Ready
                     </span>
-                  </div>
-                  <div>
-                    {b.status === "ELIGIBLE" && (
-                      <span className="epic-pill pill-eligible">
-                        <CheckCircle2 size={12} /> Ready
-                      </span>
-                    )}
-                    {b.status === "WAITING_PERIOD" && (
-                      <span className="epic-pill pill-waiting">
-                        <Clock size={12} /> {b.hoursRemaining}h wait
-                      </span>
-                    )}
-                    {b.status === "PENDING_REQUEST" && (
-                      <span className="epic-pill pill-waiting">
-                        <UserCheck size={12} /> Pending
-                      </span>
-                    )}
-                    {b.status === "NOT_FRIENDS" && (
-                      <button
-                        type="button"
-                        className="epic-pill pill-not-friends"
-                        onClick={() => handleCopyBot(b.botUsername)}
-                        style={{ cursor: "pointer", border: "none" }}
-                      >
-                        {copiedBot === b.botUsername ? (
-                          <Check size={12} />
-                        ) : (
-                          <Copy size={12} />
-                        )}
-                        <span>{copiedBot === b.botUsername ? "Copied" : "Add"}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+                  )}
+                  {b.status === "WAITING_PERIOD" && (
+                    <span className="epic-pill pill-waiting">
+                      <Clock size={12} /> {b.hoursRemaining ?? 48}h wait
+                    </span>
+                  )}
+                  {b.status === "PENDING_REQUEST" && (
+                    <span className="epic-pill pill-waiting">
+                      <UserCheck size={12} /> Pending
+                    </span>
+                  )}
+                  {b.status === "NOT_FRIENDS" && (
+                    <span className="epic-pill pill-not-friends">
+                      <UserPlus size={12} /> Not Added
+                    </span>
+                  )}
+                  {b.status === "SERVICE_UNAVAILABLE" && (
+                    <span className="epic-pill pill-not-friends">
+                      <HelpCircle size={12} /> Unverified
+                    </span>
+                  )}
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-
-          {/* Daily 5/5 Gifting Limit Warning */}
-          {checkResult.gifting &&
-            !checkResult.gifting.giftingAvailable &&
-            !checkResult.recommendation && (
-              <div className="epic-quota-notice">
-                <AlertTriangle size={16} />
-                <span>
-                  Today&apos;s instant gifting slots are full. You can place your order now, and delivery will queue automatically once the daily reset clears{checkResult.gifting.nextAvailableSlotInHours ? ` (approx. ${checkResult.gifting.nextAvailableSlotInHours}h)` : ""}.
-                </span>
-              </div>
-            )}
         </>
       )}
 

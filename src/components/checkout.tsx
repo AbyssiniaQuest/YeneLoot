@@ -55,8 +55,6 @@ export function CheckoutForm({
     id: string;
     label: string;
     displayName: string;
-    availableSlots?: number | null;
-    nextRecoveryText?: string | null;
     isPrimary?: boolean;
   }>;
   demo: boolean;
@@ -242,6 +240,9 @@ export function CheckoutForm({
             onFriendshipCheck={(status, bot) => {
               setFriendshipStatus(status);
               setBestBot(bot ?? null);
+              // The name changed (or could not be checked): a "ready" answer
+              // for the old name must not leave the confirmation ticked.
+              if (status === null) setGiftConfirmed(false);
             }}
           />
           <div className="form-grid">
@@ -329,7 +330,7 @@ export function CheckoutForm({
           </label>
           {gift && (
             friendshipStatus === "ELIGIBLE" ? (
-              bestBot && bestBot.effectiveSlots === 0 ? (
+              bestBot && bestBot.deliveryReady === false ? (
                 <div style={{
                   display: "flex",
                   alignItems: "center",
@@ -342,7 +343,7 @@ export function CheckoutForm({
                   fontSize: "0.88rem",
                   fontWeight: 600,
                 }}>
-                  ⏱️ Verified Friend with {bestBot.botUsername} — Delivery queued for daily reset
+                  ⏱️ Friends with {bestBot.botUsername} — Delivery starts in our next delivery window
                 </div>
               ) : (
                 <div style={{
@@ -357,7 +358,7 @@ export function CheckoutForm({
                   fontSize: "0.88rem",
                   fontWeight: 600,
                 }}>
-                  🟢 Verified Friend with {bestBot?.botUsername || "Bot"} — Ready for immediate gifting!
+                  🟢 Friends with {bestBot?.botUsername || "our bot"} — Ready for immediate delivery!
                 </div>
               )
             ) : (
