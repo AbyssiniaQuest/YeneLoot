@@ -9,7 +9,7 @@ import type {
 } from "./portal-types";
 import { hasPermission, type Permission } from "./permissions";
 import { activeFriendship, orderRequirements } from "./epic-workflow";
-import { availabilityApproved } from "./manual-workflow";
+import { availabilityApproved, renewExpiredApproval } from "./manual-workflow";
 import {
   assertGiftDeliverable,
   formatEat,
@@ -365,6 +365,7 @@ export function beginPaymentSession(
   if (gift?.enforce !== false)
     for (const item of group.orders)
       assertGiftDeliverable(s, item, { facts: gift?.facts });
+  for (const item of group.orders) renewExpiredApproval(s, item);
   const startedAt = stamp();
   const session = {
     methodId,

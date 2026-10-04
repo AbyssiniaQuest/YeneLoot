@@ -115,6 +115,8 @@ export function resolveProduct(state: State, type: string, id: string) {
  * customer's friendship with each of our gifting accounts (`null` if Epic could
  * not be asked), plus gifts already planned for earlier lines of the same cart.
  */
+export const AUTO_APPROVAL_NOTE =
+  "Approved automatically when the order was placed: the item was available and could be delivered in time.";
 export type GiftOrderContext = {
   facts: GiftFriendFact[] | null;
   planned?: Array<{ botId: string; atMs: number }>;
@@ -335,14 +337,26 @@ export function createOrder(
     accessTokenHash: tokenHash(token),
   };
   state.orders.push(order);
+  // The item was checked above (it exists, is on sale, and a gift can still reach
+  // the customer in time), so availability is approved right away. Only an Item
+  // Shop gift with no gifting account online waits for a person to look at it.
+  const autoApproved = !(
+    input.orderType === "FORTNITE_GIFT" && plan?.verdict === "NO_BOT"
+  );
   state.orderApprovals.push({
     id: randomUUID(),
     orderId: order.id,
-    status: "PENDING",
-    approvedAt: null,
-    expiresAt: null,
+    status: autoApproved ? "APPROVED" : "PENDING",
+    approvedAt: autoApproved ? timestamp : null,
+    // Same validity window as a manual approval; it is renewed automatically
+    // when the customer starts paying (see beginPaymentSession).
+    expiresAt: autoApproved
+      ? new Date(
+          now.getTime() + settings.approvalValidityHours * 3600000,
+        ).toISOString()
+      : null,
     adminId: null,
-    note: "",
+    note: autoApproved ? AUTO_APPROVAL_NOTE : "",
     createdAt: timestamp,
     updatedAt: timestamp,
   });

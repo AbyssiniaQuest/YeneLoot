@@ -13,7 +13,7 @@ import {
   BadgeDollarSign,
   Clock,
 } from "lucide-react";
-import type { State, Order } from "@/lib/types";
+import type { State, Order, Game } from "@/lib/types";
 import { calculateAnalytics, friendshipLabel } from "@/lib/business";
 import { calculateGameEtbPrice, overlappingRules } from "@/lib/pricing";
 import { etb, usd, label } from "@/lib/utils";
@@ -113,7 +113,14 @@ export function getOrderQueueIndicator(o: Order): {
   return { color: "gray", text: "PENDING" };
 }
 
-export function OrderTable({ orders }: { orders: Order[] }) {
+export function OrderTable({
+  orders,
+  stages,
+}: {
+  orders: Order[];
+  /** order id -> stage title; shown instead of the raw order status. */
+  stages?: Record<string, string>;
+}) {
   return (
     <div className="table-scroll">
       <table className="responsive-admin-table">
@@ -123,7 +130,7 @@ export function OrderTable({ orders }: { orders: Order[] }) {
             <th>Customer</th>
             <th>Product</th>
             <th>Total</th>
-            <th>Order status</th>
+            <th>{stages ? "Stage" : "Order status"}</th>
             <th>Payment</th>
             <th>Fulfillment</th>
             <th>Friendship</th>
@@ -158,7 +165,7 @@ export function OrderTable({ orders }: { orders: Order[] }) {
                   <span
                     className={`status-badge status-badge-${indicator.color}`}
                   >
-                    {label(o.status)}
+                    {stages?.[o.id] ?? label(o.status)}
                   </span>
                 </td>
                 <td>
@@ -349,21 +356,40 @@ export function Dashboard({ state: s }: { state: State }) {
     </>
   );
 }
+export const ADMIN_PAGE_SIZE = 25;
+const HEALTHY_SYNC = ["OK", "EGDATA", "EGDATA_LIGHTWEIGHT", "MOCK"];
 export function CatalogAdmin({
   state: s,
   query = "",
   page = 1,
   total,
+  attention: attentionProp,
 }: {
   state: State;
   query?: string;
   page?: number;
   total?: number;
+  attention?: Game[];
 }) {
   const all = s.games.filter((g) =>
       g.title.toLowerCase().includes(query.toLowerCase()),
     ),
-    games = total === undefined ? all.slice((page - 1) * 20, page * 20) : s.games;
+    games =
+      total === undefined
+        ? all.slice((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE)
+        : s.games;
+  const alertIds = new Set(
+    s.priceChanges
+      .filter((a) => a.reviewStatus === "UNREVIEWED")
+      .map((a) => a.gameId),
+  );
+  // Problem items come first: an unreviewed price change or a failed sync.
+  const attention = (
+    attentionProp ??
+    s.games.filter(
+      (g) => alertIds.has(g.id) || !HEALTHY_SYNC.includes(g.syncStatus),
+    )
+  ).slice(0, ADMIN_PAGE_SIZE);
   return (
     <>
       <AdminHeading
@@ -400,6 +426,38 @@ export function CatalogAdmin({
           </div>
         }
       />
+      {page === 1 && !query && attention.length > 0 && (
+        <section className="panel attention-panel" aria-label="Games that need attention">
+          <h2>Needs attention · {attention.length}</h2>
+          <p className="help-text">
+            Price changes to review or syncs that did not finish.
+          </p>
+          {attention.map((g) => (
+            <div className="record-row" key={g.id}>
+              <span>
+                <strong>{g.title}</strong>
+                <small>
+                  {alertIds.has(g.id)
+                    ? "Price change to review"
+                    : `Sync: ${g.syncStatus}`}
+                </small>
+              </span>
+              <div className="button-row">
+                <EntityEditor collection="games" record={g} title={g.title} />
+                <ActionButton
+                  url="/api/admin/sync"
+                  payload={{ type: "catalog", gameId: g.id }}
+                  success="Game synced"
+                >
+                  Sync
+                </ActionButton>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+      <details className="panel fold-card">
+        <summary>Catalog providers and sync tools</summary>
       <RecordList
         collection="platforms"
         title="Catalog providers"
@@ -452,7 +510,8 @@ export function CatalogAdmin({
             </ActionButton>
           ))}
       </div>
-      <form className="toolbar">
+      </details>
+      <form className="toolbar sticky-search">
         <label>
           Find a game
           <input name="q" defaultValue={query} placeholder="Search catalog" />
@@ -464,7 +523,7 @@ export function CatalogAdmin({
       </form>
       <BulkCatalogForm>
         <div className="table-scroll">
-          <table className="responsive-admin-table">
+          <table className="responsive-admin-table compact-phone-table">
             <thead>
               <tr>
                 <th>Select</th>
@@ -569,7 +628,7 @@ export function CatalogAdmin({
           </Link>
         )}
         <span>Page {page}</span>
-        {(total ?? all.length) > page * 20 && (
+        {(total ?? all.length) > page * ADMIN_PAGE_SIZE && (
           <Link prefetch={false}
             href={`/admin/catalog?page=${page + 1}&q=${encodeURIComponent(query)}`}
           >
@@ -577,7 +636,8 @@ export function CatalogAdmin({
           </Link>
         )}
       </div>
-      <section className="panel">
+      <details className="panel fold-card">
+        <summary>Synchronization history</summary>
         <h2>Synchronization history</h2>
         <p className="help-text">Full catalog sync runs only when an admin starts it. Reload this page to see progress; completed batches remain saved if the provider fails.</p>
         <Link prefetch={false} className="button button-outline" href="/admin/catalog">Refresh sync status</Link>
@@ -623,7 +683,7 @@ export function CatalogAdmin({
         ) : (
           <p>No sync jobs yet. Run a catalog sync to check the provider.</p>
         )}
-      </section>
+      </details>
     </>
   );
 }
@@ -848,7 +908,44 @@ export function RecordList({
     </section>
   );
 }
-export function FortniteAdmin({ state: s }: { state: State }) {
+export function FortniteAdmin({
+  state: s,
+  query = "",
+  page = 1,
+  nowMs,
+}: {
+  state: State;
+  query?: string;
+  page?: number;
+  nowMs: number;
+}) {
+  const hidden = (i: State["shopItems"][number]) =>
+    s.exclusions.some(
+      (e) =>
+        e.isActive &&
+        (e.externalItemId === i.externalId ||
+          e.category === i.category ||
+          e.section === i.section),
+    );
+  // Problem items first: excluded, not giftable, or leaving the shop within a day.
+  const rank = (i: State["shopItems"][number]) =>
+    hidden(i) || !i.isGiftable
+      ? 0
+      : i.outDate && Date.parse(i.outDate) - nowMs < 86400000
+        ? 1
+        : 2;
+  const found = s.shopItems
+    .filter((i) =>
+      [i.name, i.externalId, i.category, i.section]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+    )
+    .sort((a, b) => rank(a) - rank(b));
+  const shopPage = found.slice(
+    (page - 1) * ADMIN_PAGE_SIZE,
+    page * ADMIN_PAGE_SIZE,
+  );
   return (
     <>
       <AdminHeading
@@ -871,6 +968,8 @@ export function FortniteAdmin({ state: s }: { state: State }) {
           {s.shopHealth.error}
         </span>
       </div>
+      <details className="panel fold-card">
+        <summary>V-Bucks packages and shop exclusions</summary>
       <RecordList
         collection="packages"
         title="V-Bucks packages"
@@ -896,10 +995,19 @@ export function FortniteAdmin({ state: s }: { state: State }) {
           isActive: true,
         }}
       />
+      </details>
+      <form className="toolbar sticky-search">
+        <label>
+          Find a shop item
+          <input name="q" defaultValue={query} placeholder="Item name or section" />
+        </label>
+        <button className="button button-outline">Search</button>
+        <span className="muted">{found.length} items</span>
+      </form>
       <div className="panel">
         <h2>Current shop</h2>
         <div className="table-scroll">
-          <table className="responsive-admin-table">
+          <table className="responsive-admin-table compact-phone-table">
             <thead>
               <tr>
                 <th>Item</th>
@@ -910,7 +1018,7 @@ export function FortniteAdmin({ state: s }: { state: State }) {
               </tr>
             </thead>
             <tbody>
-              {s.shopItems.map((i) => (
+              {shopPage.map((i) => (
                 <tr key={i.id}>
                   <td>
                     {i.name}
@@ -929,13 +1037,7 @@ export function FortniteAdmin({ state: s }: { state: State }) {
                   </td>
                   <td>{i.vbucksAmount}</td>
                   <td>
-                    {s.exclusions.some(
-                      (e) =>
-                        e.isActive &&
-                        (e.externalItemId === i.externalId ||
-                          e.category === i.category ||
-                          e.section === i.section),
-                    )
+                    {hidden(i)
                       ? "Excluded"
                       : i.isGiftable
                         ? "Eligible"
@@ -960,6 +1062,25 @@ export function FortniteAdmin({ state: s }: { state: State }) {
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="pagination">
+          {page > 1 && (
+            <Link
+              prefetch={false}
+              href={`/admin/fortnite?page=${page - 1}&q=${encodeURIComponent(query)}`}
+            >
+              ← Previous
+            </Link>
+          )}
+          <span>Page {page}</span>
+          {found.length > page * ADMIN_PAGE_SIZE && (
+            <Link
+              prefetch={false}
+              href={`/admin/fortnite?page=${page + 1}&q=${encodeURIComponent(query)}`}
+            >
+              Next →
+            </Link>
+          )}
         </div>
       </div>
       <div className="panel">
@@ -1059,13 +1180,11 @@ export function SettingsAdmin({
       "defaultSeoDescription",
     ],
     Catalog: ["catalogMode"],
-    Pricing: ["usdToEtbRate", "roundingMode", "roundingIncrement"],
+    Pricing: ["roundingMode", "roundingIncrement"],
     Fortnite: [
       "etbPer100Vbucks",
-      "friendshipWaitHours",
       "giftingPolicyText",
       "regionalWarningText",
-      "giftLimitWarningThreshold",
       "giftingPolicyEnabled",
     ],
     Fulfillment: [
@@ -1112,6 +1231,16 @@ export function SettingsAdmin({
           </Link>
         ))}
       </nav>
+      {section === "Pricing" && (
+        <p className="notice">
+          The dollar-to-birr exchange rate is set in the{" "}
+          <Link prefetch={false} href="/admin/pricing">
+            Pricing Engine
+          </Link>
+          , so there is only one place to change it. Fortnite wait time and
+          gift limits are under Seller assignment.
+        </p>
+      )}
       {groups[section] && (
         <SettingsForm
           key={section}

@@ -189,9 +189,9 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
   await expect(
     page.getByRole("log", { name: "Conversation messages" }).getByText("QA customer message", { exact: true }),
   ).toBeVisible();
-  await admin
-    .getByRole("button", { name: "Approve availability", exact: true })
-    .click();
+  // Availability is confirmed automatically for a deliverable item; staff only
+  // open the fold to renew or change it.
+  await admin.getByText(/^Availability ·/).click();
   await expect(
     admin.getByRole("button", { name: "Renew approval", exact: true }),
   ).toBeVisible();
@@ -261,7 +261,7 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
     .check();
   await admin.getByRole("button", { name: "Apply action" }).click();
   await expect(
-    admin.getByText("Completed", { exact: true }).first(),
+    admin.getByText("This order is closed. Review its history below."),
   ).toBeVisible();
   await post(page.request, "/api/customer/auth", { action: "logout" });
   await page.goto("/account/login");

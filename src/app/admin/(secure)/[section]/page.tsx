@@ -1,6 +1,12 @@
 import { SavedFriendshipsAdmin } from "@/components/saved-friendships-admin";
 import { EpicAccountsAdmin } from "@/components/epic-admin";
 import { orderMatchesSearch } from "@/lib/epic-workflow";
+import {
+  LEGACY_STAGE_FILTERS,
+  ORDER_STAGES,
+  orderStage,
+  type OrderStage,
+} from "@/lib/order-stage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { subDays, startOfMonth, endOfMonth, subMonths, format } from "date-fns";
@@ -9,8 +15,10 @@ import { readOperationalState as readState, serviceClient, supabaseConfigured } 
 import { hasPermission, type Permission } from "@/lib/permissions";
 import { calculateAnalytics } from "@/lib/business";
 import { etb } from "@/lib/utils";
+import type { Game } from "@/lib/types";
 import {
   CatalogAdmin,
+  ADMIN_PAGE_SIZE,
   PricingAdmin,
   FortniteAdmin,
   ContentAdmin,
@@ -55,7 +63,7 @@ export default async function AdminSection({
   const page=Math.max(1,Math.floor(Number(q.page))||1);
   let catalogTotal:number|undefined;
   if(supabaseConfigured() && (section==="catalog" || section==="pricing")) {
-   let query=serviceClient().from("games").select("data",{count:"exact"}).order("id").range((page-1)*20,page*20-1);
+   let query=serviceClient().from("games").select("data",{count:"exact"}).order("id").range((page-1)*ADMIN_PAGE_SIZE,page*ADMIN_PAGE_SIZE-1);
    if(q.q) query=query.ilike("data->>title","%"+q.q.replace(/[%_]/g,"").slice(0,100)+"%");
    const result=await query;
    if(result.error) throw new Error("Admin catalog temporarily unavailable");
@@ -64,6 +72,22 @@ export default async function AdminSection({
     const ids=[...new Set(state.priceChanges.map(p=>p.gameId))];
     if(ids.length){const alerts=await serviceClient().from("games").select("data").in("id",ids);if(alerts.error)throw new Error("Price alerts unavailable");state.games=[...new Map([...state.games,...(alerts.data??[]).map(r=>r.data)].map(g=>[g.id,g])).values()];}
    }
+  }
+  let attention: Game[] | undefined;
+  if (supabaseConfigured() && section === "catalog") {
+    const ids = [
+      ...new Set(
+        state.priceChanges
+          .filter((p) => p.reviewStatus === "UNREVIEWED")
+          .map((p) => p.gameId),
+      ),
+    ].slice(0, ADMIN_PAGE_SIZE);
+    attention = [];
+    if (ids.length) {
+      const alerts = await serviceClient().from("games").select("data").in("id", ids);
+      if (alerts.error) throw new Error("Price alerts unavailable");
+      attention = (alerts.data ?? []).map((r) => r.data);
+    }
   }
   if (section === "friendships")
     return <SavedFriendshipsAdmin state={state} query={q.q} />;
@@ -74,11 +98,13 @@ export default async function AdminSection({
         query={q.q}
         page={page}
         total={catalogTotal}
+        attention={attention}
       />
     );
   if (section === "epic-accounts") return <EpicAccountsAdmin state={state} />;
   if (section === "pricing") return <PricingAdmin state={state} />;
-  if (section === "fortnite") return <FortniteAdmin state={state} />;
+  if (section === "fortnite")
+    return <FortniteAdmin state={state} query={q.q} page={page} nowMs={Date.now()} />;
   if (section === "content") return <ContentAdmin state={state} />;
   if (section === "settings")
     return <SettingsAdmin state={state} section={q.section} />;
@@ -135,190 +161,195 @@ export default async function AdminSection({
       </>
     );
   if (section === "orders") {
+    const now = new Date();
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: state.settings.timezone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).format(new Date());
+    }).format(now);
 
-    const allCount = state.orders.length;
-    const paymentReviewCount = state.orders.filter(
-      (o) =>
-        o.status === "AUTO_VERIFIED_AWAITING_ADMIN" ||
-        o.paymentStatus === "AUTO_VERIFIED_AWAITING_ADMIN" ||
-        o.status === "MANUAL_REVIEW" ||
-        o.paymentStatus === "MANUAL_REVIEW" ||
-        (o.paymentStatus === "PENDING" && o.status !== "CANCELLED" && o.status !== "COMPLETED"),
-    ).length;
-    const readyToDeliverCount = state.orders.filter(
-      (o) =>
-        o.paymentStatus === "VERIFIED" &&
-        ["PENDING", "PROCESSING", "WAITING_FOR_FRIENDSHIP"].includes(o.status) &&
-        o.fulfillmentStatus !== "DELIVERED",
-    ).length;
-    const waitingFriendshipCount = state.orders.filter(
-      (o) => o.status === "WAITING_FOR_FRIENDSHIP",
-    ).length;
-    const completedCount = state.orders.filter(
-      (o) => o.status === "COMPLETED" || o.fulfillmentStatus === "DELIVERED",
-    ).length;
+    // Every stage comes from one rule (orderStage), the same one the Overview
+    // queue uses, so the numbers here always match it.
+    const stageById = new Map(
+      state.orders.map((o) => [o.id, orderStage(state, o, now)]),
+    );
+    const stageTitle = Object.fromEntries(
+      ORDER_STAGES.map((st) => [st.id, st.title]),
+    );
+    const counts = Object.fromEntries(
+      ORDER_STAGES.map((st) => [
+        st.id,
+        state.orders.filter((o) => stageById.get(o.id) === st.id).length,
+      ]),
+    ) as Record<OrderStage, number>;
+    const stage = (
+      ORDER_STAGES.some((st) => st.id === q.stage)
+        ? q.stage
+        : q.filter
+          ? LEGACY_STAGE_FILTERS[q.filter]
+          : undefined
+    ) as OrderStage | undefined;
+    // Other ways to narrow the list, kept under "More filters".
+    const more =
+      q.filter && !LEGACY_STAGE_FILTERS[q.filter] ? q.filter : "";
+    const moreMatch = (o: (typeof state.orders)[number]) =>
+      !more ||
+      (more === "today" && o.createdAt.startsWith(today)) ||
+      (more === "ready" &&
+        o.estimatedEligibilityAt &&
+        !o.friendshipVerifiedAt &&
+        Date.parse(o.estimatedEligibilityAt) <= now.getTime()) ||
+      (more === "unpaid" &&
+        ["NOT_SUBMITTED", "PENDING", "REJECTED"].includes(o.paymentStatus)) ||
+      (more === "paid" && o.paymentStatus === "VERIFIED") ||
+      (more === "refund" && o.refundStatus !== "NONE") ||
+      more === o.status ||
+      more === o.orderType;
 
+    const stuckFriendships = state.orders.filter(
+      (o) =>
+        stageById.get(o.id) === "waiting" &&
+        o.estimatedEligibilityAt &&
+        !o.friendshipVerifiedAt &&
+        Date.parse(o.estimatedEligibilityAt) <= now.getTime(),
+    );
     const orders = state.orders
       .filter((o) => !q.q || orderMatchesSearch(state, o, q.q))
-      .filter(
-        (o) =>
-          !q.filter ||
-          (q.filter === "needs_payment_review" &&
-            (o.status === "AUTO_VERIFIED_AWAITING_ADMIN" ||
-              o.paymentStatus === "AUTO_VERIFIED_AWAITING_ADMIN" ||
-              o.status === "MANUAL_REVIEW" ||
-              o.paymentStatus === "MANUAL_REVIEW" ||
-              (o.paymentStatus === "PENDING" && o.status !== "CANCELLED" && o.status !== "COMPLETED"))) ||
-          (q.filter === "ready_to_deliver" &&
-            o.paymentStatus === "VERIFIED" &&
-            ["PENDING", "PROCESSING", "WAITING_FOR_FRIENDSHIP"].includes(o.status) &&
-            o.fulfillmentStatus !== "DELIVERED") ||
-          (q.filter === "AUTO_VERIFIED_AWAITING_ADMIN" &&
-            (o.status === "AUTO_VERIFIED_AWAITING_ADMIN" ||
-              o.paymentStatus === "AUTO_VERIFIED_AWAITING_ADMIN")) ||
-          (q.filter === "MANUAL_REVIEW" &&
-            (o.status === "MANUAL_REVIEW" ||
-              o.paymentStatus === "MANUAL_REVIEW")) ||
-          (q.filter === "today" && o.createdAt.startsWith(today)) ||
-          (q.filter === "friendship" &&
-            o.status === "WAITING_FOR_FRIENDSHIP") ||
-          (q.filter === "ready" &&
-            o.estimatedEligibilityAt &&
-            !o.friendshipVerifiedAt &&
-            Date.parse(o.estimatedEligibilityAt) <= new Date().getTime()) ||
-          (q.filter === "unpaid" &&
-            ["NOT_SUBMITTED", "PENDING", "REJECTED"].includes(
-              o.paymentStatus,
-            )) ||
-          (q.filter === "paid" && o.paymentStatus === "VERIFIED") ||
-          (q.filter === "refund" && o.refundStatus !== "NONE") ||
-          (q.filter === "completed" &&
-            (o.status === "COMPLETED" || o.fulfillmentStatus === "DELIVERED")) ||
-          q.filter === o.status ||
-          q.filter === o.orderType,
-      )
+      .filter((o) => !stage || stageById.get(o.id) === stage)
+      .filter(moreMatch)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const page = Math.max(1, Number(q.page) || 1);
+    const link = (extra: Record<string, string>) => {
+      const params = new URLSearchParams();
+      if (q.q) params.set("q", q.q);
+      for (const [k, v] of Object.entries(extra)) if (v) params.set(k, v);
+      const text = params.toString();
+      return `/admin/orders${text ? `?${text}` : ""}`;
+    };
+    const pageLink = (n: number) =>
+      link({ stage: stage ?? "", filter: more, page: String(n) });
     return (
       <>
         <AdminHeading
-          title="Orders Command Center"
-          description="Follow every purchase from verification, chat, bot assignment to delivery in one unified place."
+          title="Orders"
+          description="Every purchase, grouped by what needs to happen next."
         />
 
-        <div className="admin-order-filter-tabs">
+        <nav className="admin-order-filter-tabs" aria-label="Order stages">
           <Link
             prefetch={false}
-            href={`/admin/orders${q.q ? `?q=${encodeURIComponent(q.q)}` : ""}`}
-            className={`admin-filter-pill ${!q.filter ? "active" : ""}`}
+            href={link({})}
+            className={`admin-filter-pill ${!stage && !more ? "active" : ""}`}
           >
-            All Orders <span className="admin-filter-pill-badge">{allCount}</span>
+            All <span className="admin-filter-pill-badge">{state.orders.length}</span>
           </Link>
-          <Link
-            prefetch={false}
-            href={`/admin/orders?filter=needs_payment_review${q.q ? `&q=${encodeURIComponent(q.q)}` : ""}`}
-            className={`admin-filter-pill ${q.filter === "needs_payment_review" ? "active" : ""}`}
-          >
-            ⚡ Needs Payment Review{" "}
-            <span
-              className={`admin-filter-pill-badge ${paymentReviewCount > 0 ? "badge-urgent" : ""}`}
+          {ORDER_STAGES.map((st) => (
+            <Link
+              key={st.id}
+              prefetch={false}
+              href={link({ stage: st.id })}
+              title={st.hint}
+              className={`admin-filter-pill ${stage === st.id ? "active" : ""}`}
             >
-              {paymentReviewCount}
-            </span>
-          </Link>
-          <Link
-            prefetch={false}
-            href={`/admin/orders?filter=ready_to_deliver${q.q ? `&q=${encodeURIComponent(q.q)}` : ""}`}
-            className={`admin-filter-pill ${q.filter === "ready_to_deliver" ? "active" : ""}`}
-          >
-            🎁 Ready to Deliver{" "}
-            <span
-              className={`admin-filter-pill-badge ${readyToDeliverCount > 0 ? "badge-success" : ""}`}
-            >
-              {readyToDeliverCount}
-            </span>
-          </Link>
-          <Link
-            prefetch={false}
-            href={`/admin/orders?filter=friendship${q.q ? `&q=${encodeURIComponent(q.q)}` : ""}`}
-            className={`admin-filter-pill ${q.filter === "friendship" ? "active" : ""}`}
-          >
-            ⏳ Waiting Friendship <span className="admin-filter-pill-badge">{waitingFriendshipCount}</span>
-          </Link>
-          <Link
-            prefetch={false}
-            href={`/admin/orders?filter=completed${q.q ? `&q=${encodeURIComponent(q.q)}` : ""}`}
-            className={`admin-filter-pill ${q.filter === "completed" || q.filter === "COMPLETED" ? "active" : ""}`}
-          >
-            ✅ Completed <span className="admin-filter-pill-badge">{completedCount}</span>
-          </Link>
-        </div>
+              {st.title}{" "}
+              <span
+                className={`admin-filter-pill-badge ${
+                  counts[st.id] > 0 && (st.id === "payment" || st.id === "problem")
+                    ? "badge-urgent"
+                    : counts[st.id] > 0 && st.id === "ready"
+                      ? "badge-success"
+                      : ""
+                }`}
+              >
+                {counts[st.id]}
+              </span>
+            </Link>
+          ))}
+        </nav>
 
-        <form className="toolbar">
+        <form className="toolbar order-search-form">
+          {stage && <input type="hidden" name="stage" value={stage} />}
           <label>
             Search
             <input
               name="q"
               defaultValue={q.q}
-              placeholder="Order, gaming username, seller, Telegram or phone"
+              placeholder="Order number, Epic name or product"
             />
           </label>
-          <label>
-            Filter
-            <select name="filter" defaultValue={q.filter ?? ""}>
-              {[
-                ["", "All orders"],
-                ["needs_payment_review", "⚡ Needs Payment Review"],
-                ["ready_to_deliver", "🎁 Ready to Deliver"],
-                ["AUTO_VERIFIED_AWAITING_ADMIN", "⚡ Auto-Verified (Awaiting Admin)"],
-                ["MANUAL_REVIEW", "⚠️ Manual Review Required"],
-                ["today", "Today"],
-                ["friendship", "Waiting friendship"],
-                ["ready", "Ready for verification"],
-                ["unpaid", "Unpaid"],
-                ["paid", "Paid"],
-                ["PROCESSING", "Processing"],
-                ["completed", "Completed"],
-                ["CANCELLED", "Cancelled"],
-                ["refund", "Refunds"],
-                ["GAME", "Games"],
-                ["FORTNITE_GIFT", "Fortnite gifts"],
-                ["VBUCKS_SERVICE", "V-Bucks services"],
-              ].map(([v, t]) => (
-                <option key={v} value={v}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="button button-outline">Filter orders</button>
+          <button className="button button-outline">Search</button>
+          <details className="order-more-filters" open={Boolean(more)}>
+            <summary>More filters</summary>
+            <label>
+              Narrow by
+              <select name="filter" defaultValue={more}>
+                {[
+                  ["", "No extra filter"],
+                  ["today", "Placed today"],
+                  ["unpaid", "Unpaid"],
+                  ["paid", "Paid"],
+                  ["refund", "Has a refund"],
+                  ["CANCELLED", "Cancelled"],
+                  ["GAME", "Games"],
+                  ["FORTNITE_GIFT", "Fortnite gifts"],
+                  ["VBUCKS_SERVICE", "V-Bucks services"],
+                ].map(([v, t]) => (
+                  <option key={v} value={v}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </details>
         </form>
+        {stage === "waiting" && (
+          <section className="panel waiting-exceptions" aria-label="Friendship exceptions">
+            {stuckFriendships.length > 0 ? (
+              <>
+                <strong>
+                  {stuckFriendships.length} friendship
+                  {stuckFriendships.length === 1 ? "" : "s"} Epic could not
+                  confirm
+                </strong>
+                <p>
+                  The wait is over but Epic has not shown these as friends. Open
+                  the order to verify by hand.
+                </p>
+                {stuckFriendships.slice(0, 5).map((o) => (
+                  <Link
+                    key={o.id}
+                    prefetch={false}
+                    className="text-link"
+                    href={`/admin/orders/${o.id}`}
+                  >
+                    #{o.orderNumber} · {o.epicUsername} →
+                  </Link>
+                ))}
+              </>
+            ) : (
+              <p>Nothing stuck. Friendships confirm themselves when Epic shows them.</p>
+            )}
+            <Link prefetch={false} className="text-link" href="/admin/friendships">
+              Saved friendships of returning customers →
+            </Link>
+          </section>
+        )}
         <div className="panel">
-          <OrderTable orders={orders.slice((page - 1) * 25, page * 25)} />
+          <OrderTable
+            orders={orders.slice((page - 1) * 25, page * 25)}
+            stages={Object.fromEntries(
+              orders.map((o) => [o.id, stageTitle[stageById.get(o.id)!]]),
+            )}
+          />
         </div>
         <div className="pagination">
-          {page > 1 && (
-            <a
-              href={`?page=${page - 1}&q=${encodeURIComponent(q.q ?? "")}&filter=${q.filter ?? ""}`}
-            >
-              ← Previous
-            </a>
-          )}
+          {page > 1 && <a href={pageLink(page - 1)}>← Previous</a>}
           <span>
             {orders.length} orders · page {page}
           </span>
           {orders.length > page * 25 && (
-            <a
-              href={`?page=${page + 1}&q=${encodeURIComponent(q.q ?? "")}&filter=${q.filter ?? ""}`}
-            >
-              Next →
-            </a>
+            <a href={pageLink(page + 1)}>Next →</a>
           )}
         </div>
       </>

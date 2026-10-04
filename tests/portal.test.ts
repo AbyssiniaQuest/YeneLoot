@@ -255,6 +255,8 @@ describe("Owned orders, payment verification and conversations", () => {
     const { s, o, p, c, admin } = portalFixture(),
       v = submitPayment(s, o.id, p.id, "payment-telebirr", "DELIVERY-1");
     reviewPayment(s, v.id, admin, true, true, "Checked");
+    // Orders are approved automatically; a person can still pull the approval back.
+    s.orderApprovals.find((a) => a.orderId === o.id)!.status = "PENDING";
     expect(() =>
       sendDelivery(s, c.id, admin, {
         title: "Delivery",

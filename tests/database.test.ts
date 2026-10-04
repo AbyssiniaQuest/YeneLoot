@@ -649,7 +649,7 @@ describe("PostgreSQL migration and database enforcement", () => {
             [o.id],
           )
         ).rows[0].status,
-      ).toBe("PENDING");
+      ).toBe("APPROVED");
     await expect(
       db.query(
         'DELETE FROM public.purchase_request_items WHERE "requestId"=$1',

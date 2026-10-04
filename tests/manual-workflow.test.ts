@@ -8,6 +8,7 @@ import {
   quoteCart,
 } from "../src/lib/cart-workflow";
 import {
+  approvalFor,
   approveAvailability,
   availabilityApproved,
   matchingRelationships,
@@ -174,7 +175,13 @@ describe("manual purchase requests", () => {
     expect(orders.every((o) => o.accessTokenHash === tokenHash("secret"))).toBe(
       true,
     );
-    expect(orders.every((o) => !canProceedToPayment(s, o))).toBe(true);
+    // Availability is approved automatically; a gift still needs its friend request first.
+    expect(orders.every((o) => availabilityApproved(s, o, now))).toBe(true);
+    expect(
+      orders
+        .filter((o) => o.orderType === "FORTNITE_GIFT")
+        .every((o) => !canProceedToPayment(s, o)),
+    ).toBe(true);
     const message = requestMessage(s, request.id);
     expect(message).toContain(request.requestNumber);
     expect(message).toContain("Console.Player");
@@ -255,24 +262,20 @@ describe("manual purchase requests", () => {
     expect(game.status).toBe("COMPLETED");
     expect(service.status).toBe("CANCELLED");
     expect(gift.paymentStatus).toBe("NOT_SUBMITTED");
-    expect(availabilityApproved(s, gift, now)).toBe(false);
-    expect(orderQueue(s, gift, now)).toBe("reply");
+    expect(availabilityApproved(s, gift, now)).toBe(true);
+    expect(orderQueue(s, gift, now)).not.toBe("reply");
   });
-  it("expires unpaid approval while retaining already verified payments", () => {
+  it("approves availability automatically, expires it when unpaid and keeps it once paid", () => {
     const s = createSeed(),
       o = createOrder(s, customer(), "token", now);
-    expect(() =>
-      updateOrder(
-        s,
-        { orderId: o.id, action: "verify-payment" },
-        s.staff[0],
-        now,
-      ),
-    ).toThrow("Approve availability");
-    approveAvailability(s, o, s.staff[0], true, "Checked", now);
+    expect(availabilityApproved(s, o, now)).toBe(true);
+    expect(approvalFor(s, o)?.note).toMatch(/automatically/);
     expect(canProceedToPayment(s, o)).toBe(true);
     const later = new Date(now.getTime() + 25 * 3600000);
     expect(availabilityApproved(s, o, later)).toBe(false);
+    // An unpaid, expired approval puts the order back in front of a person…
+    expect(orderQueue(s, o, later)).toBe("reply");
+    // …but a verified payment keeps the order approved.
     updateOrder(
       s,
       { orderId: o.id, action: "verify-payment" },
@@ -283,6 +286,18 @@ describe("manual purchase requests", () => {
     expect(() =>
       approveAvailability(s, o, s.staff[0], false, "Unavailable", later),
     ).toThrow("refund");
+  });
+  it("leaves a gift with no gifting account online for a person to approve", () => {
+    const s = createSeed();
+    for (const a of s.sellerAccounts) a.isEnabled = false;
+    const o = createOrder(
+      s,
+      { ...customer(), orderType: "FORTNITE_GIFT", productId: lines[1].productId },
+      "token",
+      now,
+    );
+    expect(availabilityApproved(s, o, now)).toBe(false);
+    expect(orderQueue(s, o, now)).toBe("reply");
   });
   it("puts submitted payments first and prevents losing unreviewed payment information", () => {
     const s = createSeed(),
@@ -338,7 +353,7 @@ describe("returning customer friendship", () => {
     expect(s.friendshipReuses.filter((r) => r.orderId === o.id)).toHaveLength(
       1,
     );
-    expect(canProceedToPayment(s, o)).toBe(false);
+    expect(canProceedToPayment(s, o)).toBe(true);
   });
   it("never reuses a different region, recipient, seller or revoked relationship", () => {
     const { s } = previousFriendship(),

@@ -28,6 +28,7 @@ import {
 import type { SidebarGroupDef } from "@/lib/admin-nav";
 import { hasPermission } from "@/lib/permissions";
 import type { Role } from "@/lib/types";
+import type { AdminBadges } from "@/lib/admin-badges";
 
 const ADMIN_ICONS: Record<
   string,
@@ -147,16 +148,25 @@ export function AdminMobileNavigation({
   links,
   groups,
   userRole,
+  badges,
 }: {
   links: { href: string; label: string }[];
   groups?: SidebarGroupDef[];
   userRole?: Role;
+  badges?: AdminBadges;
 }) {
   const [open, setOpen] = useState(false),
     path = usePathname();
-  const core = links.filter((l) =>
-    ["/admin", "/admin/orders", "/admin/catalog"].includes(l.href),
+  const CORE = ["/admin", "/admin/orders", "/admin/chats"];
+  const core = CORE.map((href) => links.find((l) => l.href === href)).filter(
+    (l): l is { href: string; label: string } => !!l,
   );
+  const coreBadge = (href: string) =>
+    href === "/admin/chats"
+      ? badges?.chats
+      : href === "/admin/orders"
+        ? badges?.orders
+        : 0;
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -202,6 +212,11 @@ export function AdminMobileNavigation({
                             <span className="admin-mobile-link-lead">
                               <ItemIcon size={18} />
                               <span>{item.title}</span>
+                              {item.badge && badges?.[item.badge] ? (
+                                <b className="admin-nav-badge">
+                                  {badges[item.badge] > 99 ? "99+" : badges[item.badge]}
+                                </b>
+                              ) : null}
                             </span>
                             <span className="admin-mobile-link-arrow">→</span>
                           </Link>
@@ -237,7 +252,7 @@ export function AdminMobileNavigation({
               ? LayoutDashboard
               : l.href === "/admin/orders"
                 ? ClipboardList
-                : Gamepad2;
+                : MessageSquare;
           return (
             <Link
               key={l.href}
@@ -247,6 +262,11 @@ export function AdminMobileNavigation({
             >
               <span>
                 <Icon size={21} />
+                {coreBadge(l.href) ? (
+                  <b className="admin-nav-badge admin-nav-badge-dot">
+                    {(coreBadge(l.href) ?? 0) > 99 ? "99+" : coreBadge(l.href)}
+                  </b>
+                ) : null}
               </span>
               <small>{l.href === "/admin" ? "Today" : l.label}</small>
             </Link>

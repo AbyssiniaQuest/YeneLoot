@@ -3116,3 +3116,115 @@
     position: static;
   }
 }
+
+/* Orders: stages scroll sideways on a phone instead of stacking in rows */
+@media (max-width: 720px) {
+  .admin-order-filter-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    scrollbar-width: none;
+  }
+  .admin-order-filter-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .admin-filter-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+.order-search-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 10px;
+  align-items: end;
+}
+.order-search-form > label {
+  margin: 0;
+}
+.order-more-filters {
+  grid-column: 1 / -1;
+}
+.order-more-filters summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 6px 0;
+}
+
+/* Menu count badges (Orders, Chats, Payments) */
+.admin-nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+.admin-mobile-link-lead .admin-nav-badge { margin-left: 8px; }
+.admin-bottom-nav > a > span,
+.admin-bottom-nav > button > span { position: relative; }
+.admin-nav-badge-dot {
+  position: absolute;
+  top: -6px;
+  right: -12px;
+  margin: 0;
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
+  font-size: 10px;
+}
+
+.waiting-exceptions { display: grid; gap: 6px; margin-bottom: 12px; }
+.waiting-exceptions p { margin: 0; }
+
+/* Phone-first order page */
+.order-quick-actions { display: grid; gap: 10px; }
+.order-quick-actions .quick-complete { display: grid; gap: 8px; }
+.order-quick-actions .quick-complete .button { width: 100%; min-height: 48px; }
+.fold-card > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.fold-card[open] > summary { margin-bottom: 8px; }
+details.order-payments-section.fold-card {
+  background: var(--panel, transparent);
+  border-radius: 12px;
+  padding: 0 14px;
+}
+
+/* Search that stays in view while scrolling long admin lists */
+.sticky-search {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding: 8px 0;
+}
+@media (max-width: 900px) {
+  .sticky-search { top: 62px; }
+}
+.attention-panel { display: grid; gap: 8px; }
+
+/* Long admin lists on a phone: keep each card short. The full detail stays on
+   the edit screen; the table on a computer still shows every column. */
+@media (max-width: 760px) {
+  .compact-phone-table tbody { gap: 8px; }
+  .compact-phone-table tr { padding: 6px 10px; }
+  .compact-phone-table td { padding: 5px 2px !important; }
+  .compact-phone-table td[data-label="Source USD"],
+  .compact-phone-table td[data-label="Automatic ETB"],
+  .compact-phone-table td[data-label="Rule"],
+  .compact-phone-table td[data-label="Sync / warning"],
+  .compact-phone-table td[data-label="Category / section"] { display: none; }
+}

@@ -21,6 +21,28 @@ export function availabilityApproved(s: State, o: Order, now = new Date()) {
       ["VERIFIED", "REFUNDED"].includes(o.paymentStatus))
   );
 }
+/**
+ * An automatic approval that went stale while the order was unpaid is renewed
+ * when the customer starts paying (the delivery check just before it has
+ * confirmed the item can still reach them). Approvals a person gave or pulled
+ * back are never touched.
+ */
+export function renewExpiredApproval(s: State, o: Order, now = new Date()) {
+  const a = approvalFor(s, o);
+  if (
+    !a ||
+    a.status !== "APPROVED" ||
+    a.adminId !== null ||
+    !a.expiresAt ||
+    Date.parse(a.expiresAt) > now.getTime() ||
+    ["VERIFIED", "REFUNDED"].includes(o.paymentStatus)
+  )
+    return;
+  a.expiresAt = new Date(
+    now.getTime() + s.settings.approvalValidityHours * 3600000,
+  ).toISOString();
+  a.updatedAt = now.toISOString();
+}
 export function approveAvailability(
   s: State,
   o: Order,
@@ -257,7 +279,14 @@ export function orderQueue(
   // time) needs a person to decide: deliver anyway, or refund.
   const delivery = giftOrderHealth(s, o, now).state;
   if (delivery === "ITEM_LEFT" || delivery === "TOO_LATE") return "problem";
-  if (o.paymentStatus === "PENDING") return "payment";
+  // A payment someone has to look at: a submitted reference, a payment the
+  // bank check passed but a person has not approved, or one flagged for review.
+  if (
+    ["PENDING", "MANUAL_REVIEW", "AUTO_VERIFIED_AWAITING_ADMIN"].includes(
+      o.paymentStatus,
+    )
+  )
+    return "payment";
   if (!availabilityApproved(s, o, now)) return "reply";
   const requirements = orderRequirements(s, o),
     friend = activeFriendship(s, o);

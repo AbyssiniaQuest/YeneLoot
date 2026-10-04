@@ -12,8 +12,9 @@ import { friendshipLabel } from "@/lib/business";
 import { etb, label } from "@/lib/utils";
 import { AdminHeading } from "@/components/admin-views";
 import { OrderActions } from "@/components/admin-forms";
-import { availabilityApproved } from "@/lib/manual-workflow";
-import { activeFriendship, orderRequirements } from "@/lib/epic-workflow";
+import { orderQueue } from "@/lib/manual-workflow";
+import { orderNextStep } from "@/lib/order-stage";
+import { OrderQuickActions } from "@/components/order-quick-actions";
 import { giftAdminWarnings, giftOrderNotice } from "@/lib/gift-delivery";
 
 export default async function OrderDetail({
@@ -49,23 +50,11 @@ export default async function OrderDetail({
   const giftNotice = giftOrderNotice(s, o, new Date(), "admin"),
     giftWarnings = giftAdminWarnings(s, o);
 
-  const nextStep = ["COMPLETED", "CANCELLED", "REFUNDED"].includes(o.status)
-    ? "This order is closed. Review its history below."
-    : giftNotice?.level === "blocked"
-    ? "Decide: deliver this order anyway or refund it (see the delivery warning below)."
-    : !availabilityApproved(s, o)
-    ? "Confirm availability below."
-    : o.paymentStatus !== "VERIFIED"
-      ? o.paymentStatus === "AUTO_VERIFIED_AWAITING_ADMIN"
-        ? "Payment auto-verified by Verify.ET. Review and approve below to unlock fulfillment."
-        : o.paymentStatus === "MANUAL_REVIEW"
-          ? `Payment flagged for manual review: ${o.failureReason || "Check reference and receipt below"}.`
-          : o.paymentStatus === "PENDING"
-            ? "Review the submitted payment below."
-            : "Wait for the customer's payment, or answer questions in the conversation."
-      : orderRequirements(s, o).requireFriendRequest && activeFriendship(s, o)?.status !== "VERIFIED"
-        ? "Verify the Epic friendship below."
-        : "Send the item in the customer conversation.";
+  const nextStep = orderNextStep(s, o),
+    queue = orderQueue(s, o),
+    botName = s.sellerAccounts.find((a) => a.id === o.sellerAccountId)
+      ?.displayName,
+    open = !["COMPLETED", "CANCELLED", "REFUNDED"].includes(o.status);
 
   return (
     <>
@@ -97,6 +86,16 @@ export default async function OrderDetail({
             )}
           </section>
 
+          {open && o.epicUsername && (
+            <OrderQuickActions
+              orderId={o.id}
+              epicUsername={o.epicUsername}
+              botName={botName}
+              canComplete={queue === "ready"}
+              needsConfirmation={Boolean(o.customerId)}
+            />
+          )}
+
           {(giftNotice || giftWarnings.length > 0) && (
             <section
               className={`panel gift-delivery-card${giftNotice?.level === "blocked" ? " is-blocked" : ""}`}
@@ -113,7 +112,13 @@ export default async function OrderDetail({
 
           <AdminOrderWorkflow state={s} order={o} />
 
-          <section className="order-payments-section">
+          <details
+            className="order-payments-section fold-card"
+            open={queue === "payment"}
+          >
+            <summary>
+              Payment · {label(o.paymentStatus)}
+            </summary>
             <div className="section-title-row">
               <h2>Payment Verification</h2>
               <p>Review customer payment transfer below.</p>
@@ -138,7 +143,7 @@ export default async function OrderDetail({
                 </span>
               </div>
             )}
-          </section>
+          </details>
 
           <OrderEpicAdmin
             state={s}
@@ -146,6 +151,8 @@ export default async function OrderDetail({
             initialNow={new Date().toISOString()}
           />
 
+          <details className="panel fold-card">
+            <summary>Order details, price snapshot and refunds</summary>
           <div className="two-column">
             <div className="panel">
               <h2>Order details</h2>
@@ -223,14 +230,15 @@ export default async function OrderDetail({
               {!refunds.length && <p>No refunds requested.</p>}
             </div>
           </div>
+          </details>
 
           <details className="panel extra-order-actions">
             <summary>More actions, refunds and notes</summary>
             <OrderActions order={o} refunds={refunds} />
           </details>
 
-          <div className="panel">
-            <h2>Status history</h2>
+          <details className="panel fold-card">
+            <summary>Status history</summary>
             {s.orderHistory
               .filter((h) => h.orderId === id)
               .reverse()
@@ -247,7 +255,7 @@ export default async function OrderDetail({
                   </div>
                 </div>
               ))}
-          </div>
+          </details>
         </div>
 
         {/* Right Column: Live Customer Chat & Receipts */}

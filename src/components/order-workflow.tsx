@@ -34,7 +34,14 @@ export function AdminOrderWorkflow({
           Part of request {request.requestNumber} · View all items →
         </Link>
       )}
-      <section className="panel form-stack">
+      <details
+        className="panel form-stack fold-card"
+        open={!closed && !availabilityApproved(s, o)}
+      >
+        <summary>
+          Availability ·{" "}
+          {availabilityApproved(s, o) ? "approved" : "needs your answer"}
+        </summary>
         <div className="section-heading">
           <div>
             <span className="eyebrow">BEFORE DELIVERY</span>
@@ -65,7 +72,7 @@ export function AdminOrderWorkflow({
           {a?.note ||
             "Payment is verified separately. Delivery remains blocked until availability and any required friendship checks are complete."}
         </p>
-      </section>
+      </details>
       {relationships.length > 0 && !closed && (
         <section className="panel returning-customer">
           <span className="eyebrow">POSSIBLE RETURNING CUSTOMER</span>

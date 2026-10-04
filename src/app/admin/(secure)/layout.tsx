@@ -5,7 +5,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import { currentAdmin } from "@/server/auth";
-import { isDemo } from "@/server/repository";
+import { isDemo, readOperationalState } from "@/server/repository";
+import { adminBadges } from "@/lib/admin-badges";
 import { hasPermission } from "@/lib/permissions";
 import { Brand } from "@/components/store";
 import { Logout } from "@/components/admin-forms";
@@ -26,11 +27,12 @@ export default async function AdminLayout({
 }) {
   const admin = await currentAdmin();
   if (!admin) redirect("/admin/login");
+  const badges = adminBadges(await readOperationalState(), admin.id);
   return (
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <Brand />
-        <AdminSidebarNav adminId={admin.id} userRole={admin.role} />
+        <AdminSidebarNav adminId={admin.id} userRole={admin.role} badges={badges} />
         <div className="admin-profile">
           <strong>{admin.displayName}</strong>
           <small>{admin.role.replaceAll("_", " ")}</small>
@@ -43,6 +45,7 @@ export default async function AdminLayout({
           <AdminMobileNavigation
             groups={ADMIN_NAV_DEFINITIONS}
             userRole={admin.role}
+            badges={badges}
             links={allNavItems
               .filter(
                 (item) =>

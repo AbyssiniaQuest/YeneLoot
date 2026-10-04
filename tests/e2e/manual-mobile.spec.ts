@@ -151,3 +151,51 @@ test("phone admin pages, navigation and editors fit the viewport", async ({
   ).toBe(true);
   await page.keyboard.press("Escape");
 });
+test("phone admin: bottom bar, menu badges, stage filters and short lists", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const bar = page.getByRole("navigation", { name: "Mobile admin navigation" });
+  for (const name of ["Today", "Orders", "Chats", "More"])
+    await expect(bar.getByText(name, { exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "More admin tools" }).click();
+  const menu = page.getByRole("dialog");
+  await expect(menu.getByRole("link", { name: /Payments/ })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /Game Catalog/ })).toBeVisible();
+  await expect(menu.getByRole("link", { name: /Friendships/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.goto("/admin/orders");
+  const stages = page.getByRole("navigation", { name: "Order stages" });
+  for (const name of ["Check payment", "Ready to deliver", "Waiting", "Problems", "Done"])
+    await expect(stages.getByText(name, { exact: false }).first()).toBeVisible();
+  await expect(page.locator(".order-search-form select[name=filter] option")).toHaveCount(9);
+  await page.goto("/admin/orders?stage=waiting");
+  await expect(page.getByLabel("Friendship exceptions")).toBeVisible();
+
+  await page.goto("/admin/orders");
+  const first = page.locator("table a[href^='/admin/orders/']").first();
+  if (await first.count()) {
+    await first.click();
+    await expect(page.getByLabel("Next action")).toBeVisible();
+    await expect(page.getByLabel("Delivery essentials")).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    ).toBe(true);
+  }
+
+  for (const [route, max] of [
+    ["/admin/catalog", 8000],
+    ["/admin/fortnite", 8000],
+  ] as const) {
+    await page.goto(route);
+    await page.waitForSelector("td[data-label]");
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    expect(height, route).toBeLessThan(max);
+  }
+  await page.goto("/admin/fortnite?q=zzzz-no-match");
+  await expect(page.getByText("0 items")).toBeVisible();
+});

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
 import type { Role } from "@/lib/types";
+import type { AdminBadges } from "@/lib/admin-badges";
 import {
   ADMIN_NAV_DEFINITIONS,
   type SidebarGroupDef,
@@ -57,9 +58,11 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; className?: str
 export function AdminSidebarNav({
   adminId,
   userRole,
+  badges,
 }: {
   adminId: string;
   userRole: Role;
+  badges?: AdminBadges;
 }) {
   const pathname = usePathname();
   const storageKey = `yeneloot_admin_nav_open_${adminId}`;
@@ -174,6 +177,11 @@ export function AdminSidebarNav({
                     >
                       <ItemIcon size={16} />
                       <span>{item.title}</span>
+                      {item.badge && badges?.[item.badge] ? (
+                        <b className="admin-nav-badge" aria-label={`${badges[item.badge]} waiting`}>
+                          {badges[item.badge] > 99 ? "99+" : badges[item.badge]}
+                        </b>
+                      ) : null}
                     </Link>
                   );
                 })}

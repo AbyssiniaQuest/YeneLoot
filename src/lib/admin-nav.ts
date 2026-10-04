@@ -9,6 +9,8 @@ export type SidebarGroupDef = {
     title: string;
     icon: string;
     permission?: Permission;
+    /** Which live count to show next to the item (see admin-badges.ts). */
+    badge?: "chats" | "payments" | "orders";
   }[];
 };
 
@@ -19,7 +21,9 @@ export const ADMIN_NAV_DEFINITIONS: SidebarGroupDef[] = [
     icon: "Layers",
     items: [
       { href: "/admin", title: "Overview", icon: "LayoutDashboard" },
-      { href: "/admin/orders", title: "Orders", icon: "ShoppingBag", permission: "orders" },
+      { href: "/admin/orders", title: "Orders", icon: "ShoppingBag", permission: "orders", badge: "orders" },
+      { href: "/admin/chats", title: "Chats", icon: "MessageSquare", permission: "chats", badge: "chats" },
+      { href: "/admin/payments", title: "Payments", icon: "CreditCard", permission: "payments", badge: "payments" },
     ],
   },
   {
@@ -27,7 +31,6 @@ export const ADMIN_NAV_DEFINITIONS: SidebarGroupDef[] = [
     title: "FULFILLMENT",
     icon: "Gift",
     items: [
-      { href: "/admin/friendships", title: "Friendships", icon: "UserCheck", permission: "orders" },
       { href: "/admin/epic-accounts", title: "Epic Accounts", icon: "Shield", permission: "fortnite" },
       { href: "/admin/fortnite", title: "Fortnite Shop", icon: "Sparkles", permission: "fortnite" },
     ],
