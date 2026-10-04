@@ -3,6 +3,8 @@ import { currentCustomer } from "@/server/customer-auth";
 import { attachOrder } from "@/lib/portal-workflow";
 import { assertOrigin, sign } from "@/server/auth";
 import { mutateState, consumeRateLimit, isDemo } from "@/server/repository";
+import type { GiftOrderContext } from "@/lib/orders";
+import { liveGiftFacts } from "@/server/gift-facts";
 import {
   requestSchema,
   createPurchaseRequest,
@@ -30,6 +32,16 @@ export async function POST(request: Request) {
         ? []
         : input.lines.filter((l) => l.type === "GAME").map((l) => l.productId),
     );
+    // Item Shop gifts in the cart: ask Epic once, before saving, how this
+    // customer stands with our gifting accounts.
+    const gift: GiftOrderContext | undefined =
+      input.lines.some((l) => l.type === "FORTNITE_GIFT") &&
+      !(await existingCheckout(input.customer.idempotencyKey, true))
+        ? {
+            facts: await liveGiftFacts(input.customer.epicUsername),
+            planned: [],
+          }
+        : undefined;
     const token = sign(`request:${input.customer.idempotencyKey}`),
       result = await mutateState((s) => {
         if (
@@ -38,7 +50,7 @@ export async function POST(request: Request) {
           )
         )
           applyVerifiedPrices(s, verified);
-        const r = createPurchaseRequest(s, input, token);
+        const r = createPurchaseRequest(s, input, token, new Date(), gift);
         const orders = requestOrders(s, r.id);
         if (customer)
           for (const order of orders) attachOrder(s, order, customer);

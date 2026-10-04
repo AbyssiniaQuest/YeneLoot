@@ -40,4 +40,25 @@ export type PublicFriendshipCheck = {
   // ISO time of this lookup, and whether it came from Epic itself.
   checkedAt?: string;
   live?: boolean;
+  // Hours of friendship needed before gifting (Epic's rule, or a longer store setting).
+  requiredHours?: number;
+  // When the chosen item could reach this customer, if a product was supplied.
+  delivery?: PublicGiftDelivery;
+};
+
+// When the customer's item can be delivered, reduced to what a browser may see:
+// times and a sentence, never bot capacity or account ids.
+export type PublicGiftDelivery = {
+  verdict: "IMMEDIATE" | "SCHEDULED" | "TOO_LATE" | "UNKNOWN" | "NO_BOT";
+  reason: "OK" | "ITEM_GONE" | "NO_BOT" | "TIME";
+  deliverableAt: string | null;
+  leavesAt: string | null;
+  message: string;
+};
+
+// What the checkout page knows before the shopper has typed anything: whether
+// the offer can be delivered to someone already eligible, and to a new friend.
+export type PublicGiftWindow = {
+  bestCase: PublicGiftDelivery;
+  newFriend: PublicGiftDelivery;
 };

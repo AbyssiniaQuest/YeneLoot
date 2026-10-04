@@ -8,6 +8,13 @@ import type {
 } from "./types";
 import type { GamingIdentityPlatform, RequirementFlags } from "./epic-types";
 import { defaultFlags } from "./epic-defaults";
+import {
+  GIFT_DAILY_LIMIT,
+  GIFT_WINDOW_MS,
+  botHasSlotNow,
+  itemAvailability,
+  reservedGifts,
+} from "./gift-schedule";
 
 export function productRequirements(
   s: State,
@@ -135,16 +142,24 @@ export function suggestSellerEpicAccount(
   s: State,
   order: Pick<Order, "customerRegion">,
   now = new Date(),
+  orderType?: OrderType,
 ) {
+  // A bot that is out of gifts today can still be added as a friend (the 48h
+  // clock does not depend on gift slots), so it stays a candidate. For Item
+  // Shop gifts the bots that can send right now simply rank first.
+  const gift = orderType === "FORTNITE_GIFT",
+    nowMs = now.getTime();
   return (
     s.sellerAccounts
       .filter((a) => sellerAvailable(a, order.customerRegion))
       .map((account) => ({
         account,
         metrics: sellerMetrics(s, account.id, now),
+        hasSlot: gift ? botHasSlotNow(s, account.id, nowMs) : true,
       }))
       .sort(
         (a, b) =>
+          Number(b.hasSlot) - Number(a.hasSlot) ||
           a.metrics.workload - b.metrics.workload ||
           a.metrics.recentGifts - b.metrics.recentGifts ||
           b.account.priority - a.account.priority ||
@@ -300,8 +315,28 @@ export function verifyFriendship(s: State, o: Order, now = new Date()) {
   r.status = "VERIFIED";
   r.updatedAt = r.verifiedAt;
   o.friendshipVerifiedAt = r.verifiedAt;
-  o.fulfillmentStatus = o.paymentStatus === "VERIFIED" ? "READY" : "NOT_READY";
-  o.status = o.paymentStatus === "VERIFIED" ? "QUEUED" : "PAYMENT_PENDING";
+  // A paid order normally moves straight to the delivery queue. If its Item
+  // Shop item has left the shop meanwhile, it must not slide into the queue
+  // unseen: it stays paid, gets a note, and shows up under Problems.
+  const itemLeft =
+    o.orderType === "FORTNITE_GIFT" &&
+    o.paymentStatus === "VERIFIED" &&
+    itemAvailability(s, o.productId, now).gone;
+  if (itemLeft) addAdminNote(o, ITEM_LEFT_NOTE);
+  o.fulfillmentStatus =
+    o.paymentStatus === "VERIFIED" && !itemLeft ? "READY" : "NOT_READY";
+  o.status = itemLeft
+    ? "PAID"
+    : o.paymentStatus === "VERIFIED"
+      ? "QUEUED"
+      : "PAYMENT_PENDING";
+}
+export const ITEM_LEFT_NOTE =
+  "[ITEM LEFT SHOP] This Fortnite item is no longer in the Item Shop. Confirm it can still be gifted, or refund the customer, before fulfillment.";
+/** Appends a line to an order's admin notes once. */
+export function addAdminNote(o: Order, line: string) {
+  if (o.adminNotes.includes(line)) return;
+  o.adminNotes = o.adminNotes ? `${o.adminNotes}\n${line}` : line;
 }
 export function canProceedToPayment(s: State, o: Order) {
   const approval = s.orderApprovals.find((a) => a.orderId === o.id);
@@ -442,45 +477,35 @@ export function getAccountGiftingSlots(
   now = new Date(),
 ): AccountGiftingQuota {
   const nowMs = now.getTime();
-  const ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+  const ROLLING_WINDOW_MS = GIFT_WINDOW_MS;
   const recentGifts: Array<{ orderId: string; giftedAt: string }> = [];
 
-  for (const g of s.giftFulfillments) {
-    if (g.sellerAccountId === sellerAccountId) {
-      const t = Date.parse(g.giftedAt);
-      if (Number.isFinite(t) && nowMs - t < ROLLING_WINDOW_MS) {
-        recentGifts.push({ orderId: g.orderId, giftedAt: g.giftedAt });
-      }
-    }
+  // Gifts actually sent. Game gifts are not Item Shop gifts and do not use the
+  // bot's Fortnite allowance.
+  for (const g of s.giftFulfillments ?? []) {
+    if (g.sellerAccountId !== sellerAccountId) continue;
+    const order = (s.orders ?? []).find((o) => o.id === g.orderId);
+    if (order && order.orderType !== "FORTNITE_GIFT") continue;
+    const t = Date.parse(g.giftedAt);
+    if (Number.isFinite(t) && nowMs - t < ROLLING_WINDOW_MS)
+      recentGifts.push({ orderId: g.orderId, giftedAt: g.giftedAt });
   }
 
-  for (const o of s.orders) {
+  // A slot is held only by an order whose payment is verified, from the moment
+  // its gift is due. Unpaid orders never take a slot.
+  for (const held of reservedGifts(s, sellerAccountId, nowMs).placed)
     if (
-      o.sellerAccountId === sellerAccountId &&
-      o.orderType === "FORTNITE_GIFT" &&
-      !recentGifts.some((r) => r.orderId === o.id) &&
-      !["CANCELLED", "FAILED", "REFUNDED"].includes(o.status)
-    ) {
-      const completedTime = o.completedAt ? Date.parse(o.completedAt) : NaN;
-      const createdTime = Date.parse(o.createdAt);
-      const effectiveTime = Number.isFinite(completedTime)
-        ? completedTime
-        : createdTime;
-      if (
-        Number.isFinite(effectiveTime) &&
-        nowMs - effectiveTime < ROLLING_WINDOW_MS
-      ) {
-        recentGifts.push({
-          orderId: o.id,
-          giftedAt: new Date(effectiveTime).toISOString(),
-        });
-      }
-    }
-  }
+      held.atMs <= nowMs &&
+      !recentGifts.some((r) => r.orderId === held.orderId)
+    )
+      recentGifts.push({
+        orderId: held.orderId,
+        giftedAt: new Date(held.atMs).toISOString(),
+      });
 
   recentGifts.sort((a, b) => Date.parse(a.giftedAt) - Date.parse(b.giftedAt));
 
-  const maxSlots = 5;
+  const maxSlots = GIFT_DAILY_LIMIT;
   const usedCount = Math.min(maxSlots, recentGifts.length);
   const remainingSlots = Math.max(0, maxSlots - usedCount);
   const slots: GiftingSlot[] = [];

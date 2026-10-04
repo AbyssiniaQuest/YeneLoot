@@ -10,7 +10,7 @@ import {
   readOperationalState,
 } from "@/server/repository";
 import { tokenHash } from "@/lib/orders";
-import { activeFriendship, recordFriendship } from "@/lib/epic-workflow";
+import { recordFriendship, verifyFriendship } from "@/lib/epic-workflow";
 import { apiError, readJson } from "@/server/http";
 import { getEpicBotCredentials } from "@/server/epic/auth-client";
 import { checkCustomerFriendship } from "@/server/epic/friends-service";
@@ -110,15 +110,15 @@ export async function POST(
       const previous = o.status;
       const before = structuredClone(o);
       recordFriendship(s, o, { ...input, sentAt: verifiedSentAt });
-      if (autoVerified) {
-        o.friendshipVerifiedAt = new Date().toISOString();
-        const r = activeFriendship(s, o);
-        if (r) {
-          r.verifiedAt = o.friendshipVerifiedAt;
-          r.status = "VERIFIED";
-        }
-      }
-      syncOrderConversation(s, o, before);
+      // Epic itself confirmed the friendship is old enough, so the order moves
+      // on exactly as if staff had verified it (queued when already paid).
+      if (autoVerified) verifyFriendship(s, o);
+      syncOrderConversation(
+        s,
+        o,
+        before,
+        autoVerified ? "automatic" : "manual",
+      );
       s.orderHistory.push({
         id: randomUUID(),
         orderId: id,

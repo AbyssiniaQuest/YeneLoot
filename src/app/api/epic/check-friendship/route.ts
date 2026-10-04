@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { assertOrigin, sign } from "@/server/auth";
-import { consumeRateLimit } from "@/server/repository";
+import { consumeRateLimit, readOperationalState } from "@/server/repository";
 import { readJson } from "@/server/http";
 import {
   checkCustomerFriendship,
   toPublicFriendshipCheck,
 } from "@/server/epic/friends-service";
+import { giftFactsFromCheck } from "@/server/gift-facts";
+import { giftDeliveryFor } from "@/lib/gift-delivery";
 
 const requestSchema = z
   .object({
@@ -14,6 +16,10 @@ const requestSchema = z
       .trim()
       .min(2, "Epic display name must be at least 2 characters")
       .max(32, "Epic display name cannot exceed 32 characters"),
+    // The item being bought, so the answer can say whether it can reach this
+    // customer before it leaves the Item Shop.
+    productType: z.enum(["GAME", "FORTNITE_GIFT"]).optional(),
+    productId: z.string().min(1).max(200).optional(),
   })
   .strict();
 
@@ -108,7 +114,17 @@ export async function POST(request: Request) {
     // with any incoming request from this customer accepted on the spot. Only
     // statuses and wait times go back; bot capacity and Epic ids stay here.
     const result = await checkCustomerFriendship(input.customerEpicUsername);
-    return Response.json(toPublicFriendshipCheck(result), { headers: noStore });
+    const publicResult = toPublicFriendshipCheck(result);
+    if (input.productType === "FORTNITE_GIFT" && input.productId) {
+      const state = await readOperationalState();
+      publicResult.delivery = giftDeliveryFor({
+        state,
+        productId: input.productId,
+        facts: giftFactsFromCheck(result),
+        region: "ET",
+      });
+    }
+    return Response.json(publicResult, { headers: noStore });
   } catch (error) {
     console.error("check-friendship failed", {
       message: error instanceof Error ? error.message.slice(0, 160) : "error",

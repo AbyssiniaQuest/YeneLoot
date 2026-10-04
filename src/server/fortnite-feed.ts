@@ -34,6 +34,7 @@ const schema = z.object({
         offerId: z.string(),
         finalPrice: z.number().nonnegative(),
         giftable: z.boolean().optional(),
+        outDate: z.string().nullish(),
         brItems: z.array(cosmetic).optional(),
         cars: z.array(cosmetic).optional(),
         instruments: z.array(cosmetic).optional(),
@@ -102,6 +103,7 @@ export function parseFortniteShop(raw: unknown) {
           ),
         ].join(", "),
         isGiftable: entry.giftable === true,
+        outDate: entry.outDate ?? null,
       },
     ];
   });

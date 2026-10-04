@@ -7,6 +7,7 @@ import { ownOrder, submitPayment, beginPaymentSession, cancelPaymentSession, nor
 import { paymentView } from "@/server/portal-view";
 import { processVerification } from "@/server/payment-provider";
 import { apiError, readJson } from "@/server/http";
+import { liveGiftFacts } from "@/server/gift-facts";
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -38,10 +39,28 @@ export async function POST(
         reference: z.string().min(3).max(100),
       }).strict(),
     ]).parse(await readJson(request));
+    // Item Shop gifts are re-checked against Epic right before a payment session
+    // opens, so a customer is never asked to pay for something we can't deliver.
+    const liveFacts = async (methodId: string) => {
+      const current = await readOperationalState(),
+        ord = ownOrder(current, id, p.id);
+      const opening =
+        !ord.paymentSession ||
+        ord.paymentSession.methodId !== methodId ||
+        Date.parse(ord.paymentSession.expiresAt) <= Date.now();
+      return ord.orderType === "FORTNITE_GIFT" && opening
+        ? {
+            facts: await liveGiftFacts(ord.epicUsername, {
+              includeBotId: ord.sellerAccountId,
+            }),
+          }
+        : undefined;
+    };
     if ("action" in input) {
+      const gift = input.action === "start" ? await liveFacts(input.paymentMethodId) : undefined;
       const view = await mutateState((s) => {
         if (input.action === "start") {
-          beginPaymentSession(s, id, p.id, input.paymentMethodId);
+          beginPaymentSession(s, id, p.id, input.paymentMethodId, gift);
         } else if (input.action === "cancel") {
           cancelPaymentSession(s, id, p.id, input.reason);
         }
@@ -75,7 +94,9 @@ export async function POST(
     const v = await mutateState((s) => {
       const ord = ownOrder(s, id, p.id);
       if (!ord.paymentSession || ord.paymentSession.methodId !== input.paymentMethodId) {
-        beginPaymentSession(s, id, p.id, input.paymentMethodId);
+        // The customer says they have already paid: record the reference even
+        // if the delivery window has since closed, so it can be refunded.
+        beginPaymentSession(s, id, p.id, input.paymentMethodId, { facts: null, enforce: false });
       }
       return submitPayment(s, id, p.id, input.paymentMethodId, input.reference);
     });

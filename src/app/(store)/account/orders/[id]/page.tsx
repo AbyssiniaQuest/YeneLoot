@@ -6,6 +6,7 @@ import { readOperationalState as readState } from "@/server/repository";
 import { conversationView } from "@/server/portal-view";
 import { PortalChat } from "@/components/portal-chat";
 import { etb, label } from "@/lib/utils";
+import { giftOrderNotice } from "@/lib/gift-delivery";
 export default async function Order({
   params,
 }: {
@@ -19,7 +20,8 @@ export default async function Order({
       (c) => c.orderId === id && c.customerId === customer.id,
     );
   if (!order || !c) notFound();
-  const identities = s.gamingIdentities.filter((i) => i.orderId === id);
+  const identities = s.gamingIdentities.filter((i) => i.orderId === id),
+    deliveryNotice = giftOrderNotice(s, order);
   const activeFriendships = s.friendshipRequests.filter(
     (f) =>
       f.orderId === id &&
@@ -29,6 +31,15 @@ export default async function Order({
 
   return (
     <div className="portal-order">
+      {deliveryNotice && (
+        <div
+          className={`gift-delivery-notice ${deliveryNotice.level}`}
+          role="status"
+          data-testid="gift-delivery-notice"
+        >
+          <span>{deliveryNotice.message}</span>
+        </div>
+      )}
       {activeFriendships.slice(-1).map((f) => (
         <CustomerFriendship
           key={f.id}

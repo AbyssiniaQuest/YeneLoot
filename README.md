@@ -109,7 +109,7 @@ Epic catalog prices use the public [EGData offer-search API](https://docs.egdata
 
 For an authorized alternative catalog feed, `EPIC_PROVIDER=epic` accepts paginated `{games: Game[], nextCursor?: string}` JSON. `nextCursor` is sent as the next request's `cursor`. The provider abstraction can be extended for more platforms without changing guest checkout.
 
-The live [Fortnite-API](https://fortnite-api.com/) shop is checked on shop visits and gift checkout submissions, with a five-minute server refresh interval. Only explicitly giftable offers are sold. Failed refreshes retain saved inventory and show a visible stale-provider notice. Availability still requires confirmation before manual fulfillment. Shop exclusions are reapplied after each refresh. No automatic payment or refund claim is made by a provider response.
+The live [Fortnite-API](https://fortnite-api.com/) shop is refreshed by the scheduled worker (about every five minutes); shop visits and checkout read the saved copy and do not trigger a refresh. Each item's leave date (`outDate`) is saved with it. Gift orders are checked against it on the server when the order is created and when payment starts, and items that have left the shop (or can't be delivered in time) are blocked or flagged. Only explicitly giftable offers are sold. Failed refreshes retain saved inventory and show a visible stale-provider notice. Availability still requires confirmation before manual fulfillment. Shop exclusions are reapplied after each refresh. No automatic payment or refund claim is made by a provider response.
 
 ## Orders and daily operations
 

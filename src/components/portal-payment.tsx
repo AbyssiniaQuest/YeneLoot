@@ -195,6 +195,19 @@ export function PortalPayment({
         </span>
         <h1>{paid ? "Payment verified" : "Complete your payment"}</h1>
 
+        {/* When each Item Shop gift can arrive, or why it can't */}
+        {data.deliveryNotices.map((n) => (
+          <div
+            key={n.orderId}
+            className={`gift-delivery-notice ${n.level}`}
+            role="status"
+            data-testid="gift-delivery-notice"
+          >
+            {data.items.length > 1 && <strong>{n.productTitle}</strong>}
+            <span>{n.message}</span>
+          </div>
+        ))}
+
         {/* Amount Box with 1-click copy */}
         <div className="portal-amount-box">
           <div>
@@ -214,7 +227,7 @@ export function PortalPayment({
               <strong>We are confirming your payment</strong>
             </div>
             <p className="payment-confirming-text">
-              We received your transaction reference. Our team is verifying your payment with the bank. The expiration countdown is stopped and your order is reserved.
+              We received your transaction reference. Our team is verifying your payment with the bank. The expiration countdown is stopped and your order stays open while we confirm it.
             </p>
           </div>
         )}

@@ -66,7 +66,7 @@ test("typing an Epic name runs a live lookup and shows the green banner with a c
   await lookup;
   await expect(status(page)).toHaveAttribute("data-status", "ELIGIBLE");
   await expect(status(page)).toContainText(
-    "You are already friends with AbyQuest! Ready for immediate delivery",
+    "You are already friends with AbyQuest! Eligible for delivery",
   );
   const rows = page.locator(".epic-bot-breakdown-item");
   await expect(rows).toHaveCount(2);
@@ -146,7 +146,7 @@ test("an incoming request is reported as accepted with the 48h cooldown started"
   await noSlotTalk(page);
 });
 
-test("a friend whose bot has no capacity never sees a 'ready' contradiction or a slot count", async ({
+test("a friend whose bot is busy gets a delivery time, never a 'ready' claim or a slot count", async ({
   page,
 }) => {
   await page.route(API, (route) =>
@@ -154,6 +154,14 @@ test("a friend whose bot has no capacity never sees a 'ready' contradiction or a
       status: "ELIGIBLE",
       botUsername: "AQ Support",
       deliveryReady: false,
+      delivery: {
+        verdict: "SCHEDULED",
+        reason: "OK",
+        deliverableAt: "2026-10-06T09:00:00.000Z",
+        leavesAt: "2026-10-09T00:00:00.000Z",
+        message:
+          "Earliest delivery: Oct 6, 12:00 PM EAT. This item leaves the Item Shop on Oct 9, 3:00 AM EAT, so we can deliver in time.",
+      },
       bestBot: bot("AQ Support", "ELIGIBLE", { deliveryReady: false }),
       bots: [
         bot("AQ Support", "ELIGIBLE", { deliveryReady: false }),
@@ -167,8 +175,13 @@ test("a friend whose bot has no capacity never sees a 'ready' contradiction or a
   await expect(status(page)).toContainText(
     "You are already friends with AQ Support!",
   );
-  await expect(status(page)).not.toContainText("Ready for immediate delivery");
-  await expect(status(page)).toContainText("next delivery window");
+  await expect(page.locator("main")).not.toContainText(
+    "Ready for immediate delivery",
+  );
+  await expect(page.locator("main")).not.toContainText("next delivery window");
+  await expect(page.getByTestId("gift-delivery-notice")).toContainText(
+    "Earliest delivery: Oct 6, 12:00 PM EAT",
+  );
   await expect(page.locator(".epic-bot-breakdown-item").nth(1)).toContainText(
     "Pending",
   );
@@ -196,7 +209,7 @@ test("changing the name drops the old answer at once and looks the new name up l
   await typeName(page, "Second Name");
   // While the new lookup is in flight the old name's green banner is gone.
   await expect(status(page)).toHaveAttribute("data-status", "CHECKING");
-  await expect(page.getByText("Ready for immediate delivery")).toHaveCount(0);
+  await expect(page.getByTestId("gift-delivery-notice")).toHaveCount(0);
   await expect(status(page)).toHaveAttribute("data-status", "NOT_FRIENDS");
   expect(calls).toBe(2);
 });
@@ -252,4 +265,56 @@ test("the status area fits a 360px phone without sideways scrolling", async ({
   const copy = page.locator(".epic-bot-copy-btn").first();
   const box = await copy.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
+});
+
+test("an item that can't reach this shopper in time is blocked before they pay", async ({
+  page,
+}) => {
+  await page.route(API, (route) =>
+    reply(route, {
+      status: "WAITING_PERIOD",
+      botUsername: "AbyQuest",
+      elapsedHours: 10,
+      hoursRemaining: 38,
+      delivery: {
+        verdict: "TOO_LATE",
+        reason: "TIME",
+        deliverableAt: "2026-10-06T09:00:00.000Z",
+        leavesAt: "2026-10-05T00:00:00.000Z",
+        message:
+          "We can't deliver this item in time. It leaves the Item Shop on Oct 5, 3:00 AM EAT, and the earliest we could gift it to you is Oct 6, 12:00 PM EAT. Epic requires 48 hours of friendship before gifting.",
+      },
+      bestBot: bot("AbyQuest", "WAITING_PERIOD", { hoursRemaining: 38 }),
+      bots: [bot("AbyQuest", "WAITING_PERIOD", { hoursRemaining: 38 })],
+    }),
+  );
+  await page.goto(CHECKOUT);
+  await typeName(page, "QA Player");
+  const notice = page.getByTestId("gift-delivery-notice");
+  await expect(notice).toHaveAttribute("data-verdict", "TOO_LATE");
+  await expect(notice).toContainText("We can't deliver this item in time");
+  await expect(
+    page.getByRole("button", { name: /Review gaming account/ }),
+  ).toBeDisabled();
+});
+
+test("an answer from saved records says so instead of posing as a live check", async ({
+  page,
+}) => {
+  await page.route(API, (route) =>
+    reply(route, {
+      live: false,
+      status: "WAITING_PERIOD",
+      botUsername: "AbyQuest",
+      elapsedHours: 20,
+      hoursRemaining: 28,
+      bestBot: bot("AbyQuest", "WAITING_PERIOD", { hoursRemaining: 28 }),
+      bots: [bot("AbyQuest", "WAITING_PERIOD", { hoursRemaining: 28 })],
+    }),
+  );
+  await page.goto(CHECKOUT);
+  await typeName(page, "QA Player");
+  await expect(page.getByTestId("epic-stale-note")).toContainText(
+    "not a live check with Epic",
+  );
 });

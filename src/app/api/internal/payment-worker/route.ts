@@ -6,6 +6,7 @@ import { enrichStoredCatalogBatch } from "@/server/catalog-details";
 import { hasDueWorkerJob } from "@/server/worker-queue";
 import { mutateState } from "@/server/repository";
 import { cleanAbandonedSessions } from "@/lib/portal-workflow";
+import { syncStaleBots } from "@/server/epic/bot-sync";
 export async function POST(request: Request) {
   const secret = process.env.PAYMENT_WORKER_SECRET,
     supplied =
@@ -19,6 +20,11 @@ export async function POST(request: Request) {
       ensureShopFresh(),
       enrichStoredCatalogBatch(),
       mutateState((s) => cleanAbandonedSessions(s, 2)),
+      // Never let a slow Epic hold up payment verification below.
+      Promise.race([
+        syncStaleBots(),
+        new Promise((resolve) => setTimeout(resolve, 15_000)),
+      ]),
     ]);
   }
   const payment = await hasDueWorkerJob("payment") && await processVerification();

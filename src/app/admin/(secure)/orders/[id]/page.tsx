@@ -14,6 +14,7 @@ import { AdminHeading } from "@/components/admin-views";
 import { OrderActions } from "@/components/admin-forms";
 import { availabilityApproved } from "@/lib/manual-workflow";
 import { activeFriendship, orderRequirements } from "@/lib/epic-workflow";
+import { giftAdminWarnings, giftOrderNotice } from "@/lib/gift-delivery";
 
 export default async function OrderDetail({
   params,
@@ -45,8 +46,13 @@ export default async function OrderDetail({
     (p) => p.orderId === o.id || (p.orderIds && p.orderIds.includes(o.id)),
   );
 
+  const giftNotice = giftOrderNotice(s, o, new Date(), "admin"),
+    giftWarnings = giftAdminWarnings(s, o);
+
   const nextStep = ["COMPLETED", "CANCELLED", "REFUNDED"].includes(o.status)
     ? "This order is closed. Review its history below."
+    : giftNotice?.level === "blocked"
+    ? "Decide: deliver this order anyway or refund it (see the delivery warning below)."
     : !availabilityApproved(s, o)
     ? "Confirm availability below."
     : o.paymentStatus !== "VERIFIED"
@@ -90,6 +96,20 @@ export default async function OrderDetail({
               </Link>
             )}
           </section>
+
+          {(giftNotice || giftWarnings.length > 0) && (
+            <section
+              className={`panel gift-delivery-card${giftNotice?.level === "blocked" ? " is-blocked" : ""}`}
+              aria-label="Item Shop delivery"
+              data-testid="gift-delivery-card"
+            >
+              <span className="eyebrow">ITEM SHOP DELIVERY</span>
+              {giftNotice && <strong>{giftNotice.message}</strong>}
+              {giftWarnings.map((w) => (
+                <p key={w}>{w}</p>
+              ))}
+            </section>
+          )}
 
           <AdminOrderWorkflow state={s} order={o} />
 
@@ -254,7 +274,7 @@ export default async function OrderDetail({
             <div className="panel admin-order-chat-panel admin-order-chat-empty">
               <span className="eyebrow">CUSTOMER CHAT</span>
               <h3>No Active Conversation</h3>
-              <p>The customer hasn't opened a support chat for this order yet.</p>
+              <p>The customer hasn&apos;t opened a support chat for this order yet.</p>
             </div>
           )}
         </aside>

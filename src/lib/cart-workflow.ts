@@ -1,7 +1,12 @@
 import { z } from "zod";
 import type { State } from "./types";
 import { checkoutSchema } from "./validation";
-import { createOrder, resolveProduct, tokenHash } from "./orders";
+import {
+  createOrder,
+  resolveProduct,
+  tokenHash,
+  type GiftOrderContext,
+} from "./orders";
 import {
   allowedIdentity,
   productRequirements,
@@ -64,6 +69,7 @@ export function createPurchaseRequest(
   raw: z.infer<typeof requestSchema>,
   token: string,
   now = new Date(),
+  gift?: GiftOrderContext,
 ) {
   const input = requestSchema.parse(raw),
     existing = s.purchaseRequests.find(
@@ -126,6 +132,7 @@ export function createPurchaseRequest(
       token,
       now,
       support,
+      gift,
     );
     s.requestItems.push({
       id: crypto.randomUUID(),

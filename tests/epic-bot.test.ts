@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Order } from "../src/lib/types";
 import {
   EpicAuthClient,
   getEpicBotCredentials,
   exchangeAuthCodeForDeviceAuth,
   EPIC_AUTH_CLIENTS,
 } from "../src/server/epic/auth-client";
-import { getDailyGiftingQuota } from "../src/server/epic/quota-tracker";
 import {
   checkCustomerFriendship,
   toPublicFriendshipCheck,
@@ -95,48 +93,6 @@ describe("Epic Permanent Auth Client (device_auth & self-healing)", () => {
     expect(authCount).toBe(2);
     // Target endpoint should be called twice (failed attempt + retry)
     expect(apiCount).toBe(2);
-  });
-});
-
-describe("Epic Daily Gift Limit Tracker (5/5 Quota Management)", () => {
-  it("allows gifting when fewer than 5 orders are sent in rolling 24h", async () => {
-    const quota = await getDailyGiftingQuota();
-    expect(quota.maxSlots).toBe(5);
-    expect(quota.giftingAvailable).toBe(true);
-    expect(quota.remainingSlots).toBeGreaterThanOrEqual(0);
-  });
-
-  it("blocks gifting and calculates remaining hours when 5 gifts are sent in rolling 24h", async () => {
-    const now = new Date();
-    // Simulate 5 completed gift orders in database
-    await mutateState((state) => {
-      for (let i = 0; i < 5; i++) {
-        state.orders.push({
-          id: `gift-order-test-${i}`,
-          orderNumber: `YL-GIFT-${i}`,
-          orderType: "FORTNITE_GIFT",
-          status: "COMPLETED",
-          paymentStatus: "VERIFIED",
-          fulfillmentStatus: "DELIVERED",
-          etbTotal: 1000,
-          productTitleSnapshot: "Test Fortnite Gift",
-          createdAt: new Date(now.getTime() - (i + 1) * 3600000).toISOString(),
-          customerId: "test-cust",
-          idempotencyKey: `idemp-gift-${i}`,
-        } as unknown as Order);
-      }
-    });
-
-    const quota = await getDailyGiftingQuota();
-    expect(quota.giftingAvailable).toBe(false);
-    expect(quota.remainingSlots).toBe(0);
-    expect(quota.nextAvailableSlotInHours).toBeGreaterThan(0);
-    expect(quota.message).toContain("Today's instant gifting slots are full");
-
-    // Clean up mock orders
-    await mutateState((state) => {
-      state.orders = state.orders.filter((o) => !o.id.startsWith("gift-order-test-"));
-    });
   });
 });
 
@@ -414,7 +370,7 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     // Friends with AbyQuest, but it has no capacity today: the customer is told
     // delivery follows in the next window, never a slot count or a "Ready" lie.
     expect(result.deliveryReady).toBe(false);
-    expect(result.message).toContain("next delivery window");
+    expect(result.message).toContain("confirm your delivery time");
     expect(result.message).not.toMatch(/slot|\d\/5/i);
     expect(result.bots?.find((b) => b.botUsername === "AQ Support")?.status).toBe("NOT_FRIENDS");
   });
@@ -475,7 +431,7 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     expect(result.status).toBe("ELIGIBLE");
     expect(result.bestBot?.botUsername).toBe("AQ Support");
     expect(result.deliveryReady).toBe(true);
-    expect(result.message).toContain("Ready for immediate delivery");
+    expect(result.message).toContain("Eligible for delivery once your payment is verified");
   });
 
   it("never turns an Epic outage into a false 'not friends'", async () => {

@@ -1491,6 +1491,30 @@
   font-size: 1.1rem;
   color: #fafafa;
 }
+.gift-delivery-card {
+  display: grid;
+  gap: 6px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  border: 1px solid #3b3a22;
+  background: linear-gradient(135deg, #25230f, #181a1c);
+}
+.gift-delivery-card strong {
+  color: #fafafa;
+  line-height: 1.4;
+}
+.gift-delivery-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #d4c98a;
+}
+.gift-delivery-card.is-blocked {
+  border-color: #6b2c2f;
+  background: linear-gradient(135deg, #2a1416, #181a1c);
+}
+.gift-delivery-card.is-blocked p {
+  color: #ffb3b7;
+}
 .order-payments-section {
   display: grid;
   gap: 14px;

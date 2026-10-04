@@ -2,8 +2,15 @@ import { cookies } from "next/headers";
 import { currentCustomer } from "@/server/customer-auth";
 import { attachOrder } from "@/lib/portal-workflow";
 import { assertOrigin, sign } from "@/server/auth";
-import { consumeRateLimit, isDemo, mutateState } from "@/server/repository";
-import { createOrder } from "@/lib/orders";
+import {
+  consumeRateLimit,
+  isDemo,
+  mutateState,
+  readOperationalState,
+} from "@/server/repository";
+import { createOrder, type GiftOrderContext } from "@/lib/orders";
+import { activeSaleEndsAtMs, giftWaitHours } from "@/lib/gift-schedule";
+import { liveGiftFacts } from "@/server/gift-facts";
 import { checkoutSchema } from "@/lib/validation";
 import { apiError, readJson } from "@/server/http";
 import {
@@ -29,10 +36,26 @@ export async function POST(request: Request) {
         ? [input.productId]
         : [],
     );
+    // Item Shop gifts (and games on a timed sale) need to know, before the
+    // order is saved, how the customer stands with our gifting accounts.
+    const state = await readOperationalState();
+    const saleEnd = verified[0] ? activeSaleEndsAtMs(verified[0].game) : null;
+    const giftNeeded =
+      input.orderType === "FORTNITE_GIFT" ||
+      (input.orderType === "GAME" &&
+        saleEnd !== null &&
+        saleEnd - Date.now() < (giftWaitHours(state.settings) + 24) * 3_600_000);
+    const gift: GiftOrderContext | undefined =
+      giftNeeded && !(await existingCheckout(input.idempotencyKey))
+        ? {
+            facts: await liveGiftFacts(input.epicUsername),
+            planned: [],
+          }
+        : undefined;
     const order = await mutateState((state) => {
       if (!state.orders.some((o) => o.idempotencyKey === input.idempotencyKey))
         applyVerifiedPrices(state, verified);
-      const order = createOrder(state, input, token);
+      const order = createOrder(state, input, token, new Date(), undefined, gift);
       if (customer) attachOrder(state, order, customer);
       return order;
     }, { gameIds: input.orderType === "GAME" ? [input.productId] : [] });

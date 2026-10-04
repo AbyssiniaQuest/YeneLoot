@@ -914,6 +914,14 @@ export function FortniteAdmin({ state: s }: { state: State }) {
                   <td>
                     {i.name}
                     <small>{i.externalId}</small>
+                    {i.outDate && (
+                      <small>
+                        Leaves the shop{" "}
+                        {new Date(i.outDate).toLocaleString("en-GB", {
+                          timeZone: s.settings.timezone,
+                        })}
+                      </small>
+                    )}
                   </td>
                   <td>
                     {i.category} · {i.section}
@@ -928,7 +936,9 @@ export function FortniteAdmin({ state: s }: { state: State }) {
                           e.section === i.section),
                     )
                       ? "Excluded"
-                      : "Eligible"}
+                      : i.isGiftable
+                        ? "Eligible"
+                        : "Not giftable"}
                   </td>
                   <td>
                     <EntityEditor

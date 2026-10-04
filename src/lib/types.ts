@@ -171,6 +171,8 @@ export type ShopItem = Base & {
   vbucksAmount: number;
   bundleDetails: string;
   isGiftable: boolean;
+  /** When the item leaves the Item Shop (ISO). Absent on snapshots saved before the feed's leave date was kept. */
+  outDate?: string | null;
 };
 export type ShopExclusion = Base & {
   externalItemId: string | null;
@@ -244,6 +246,10 @@ export type Order = Base & {
   sourceUsdSnapshot: number | null;
   sourceVbucksSnapshot: number | null;
   shopSnapshotId?: string;
+  /** When the offer this order was priced on ends: the Item Shop leave time, or a game's sale end. */
+  itemLeavesAt?: string | null;
+  /** Earliest time the gift can be delivered (friendship wait and bot capacity included), as last computed. */
+  deliverableAt?: string | null;
   etbTotal: number;
   pricingRuleIdSnapshot: string | null;
   exchangeRateSnapshot: number;

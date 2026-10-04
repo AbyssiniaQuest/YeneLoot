@@ -16,6 +16,7 @@ import { refreshCachedGamePrice } from "@/server/catalog-prices";
 import { calculateGameEtbPrice, getActiveSourcePrice, originalGameEtbPrice } from "@/lib/pricing";
 import { GameCard, ProductArt, SectionHeading } from "@/components/store";
 import { etb, label } from "@/lib/utils";
+import { activeSaleEndsAtMs, formatEat } from "@/lib/gift-schedule";
 export async function generateMetadata({
   params,
 }: {
@@ -52,7 +53,8 @@ export default async function GamePage({
   const price = calculateGameEtbPrice(game, s.pricingRules, s.settings),
     source = getActiveSourcePrice(game),
     discount = Math.round((1 - source / game.originalUsdPrice) * 100),
-    originalEtb = originalGameEtbPrice(game, s.pricingRules, s.settings);
+    originalEtb = originalGameEtbPrice(game, s.pricingRules, s.settings),
+    saleEnd = discount > 0 ? activeSaleEndsAtMs(game) : null;
   return (
     <>
       <Link prefetch={false} className="breadcrumb" href="/games">
@@ -176,6 +178,11 @@ export default async function GamePage({
             {discount > 0 && <span className="discount">−{discount}%</span>}
           </div>
           <span className="muted">Final YeneLoot selling price</span>
+          {saleEnd !== null && (
+            <span className="muted">
+              Sale price until {formatEat(saleEnd, s.settings.timezone)}
+            </span>
+          )}
           <AddToCart
             product={{
               type: "GAME",
@@ -204,7 +211,8 @@ export default async function GamePage({
             Buy now <ArrowRight size={18} />
           </Link>
           <p>
-            <ShieldCheck size={16} /> Guest checkout. No account needed.
+            <ShieldCheck size={16} /> You&apos;ll sign in to save your order,
+            then pay.
           </p>
           <hr />
           <strong>How you’ll get your game</strong>

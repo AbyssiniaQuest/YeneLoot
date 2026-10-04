@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import {
+  assertOrderReadyForFulfillment,
+  completeOrderDelivery,
+} from "@/lib/orders";
 import { assertOrigin, requireAdmin } from "@/server/auth";
 import { mutateState } from "@/server/repository";
 import {
@@ -193,9 +198,21 @@ export async function POST(request: Request) {
               input.markDelivered &&
               !["COMPLETED", "CANCELLED", "REFUNDED"].includes(ord.status)
             ) {
-              ord.status = "COMPLETED";
-              ord.fulfillmentStatus = "DELIVERED";
-              ord.completedAt = now;
+              // The same readiness rules as completing from the order page:
+              // closing a chat must not deliver an unpaid or unverified order.
+              assertOrderReadyForFulfillment(s, ord);
+              const previousStatus = ord.status;
+              completeOrderDelivery(s, ord, now);
+              ord.updatedAt = now;
+              s.orderHistory.push({
+                id: randomUUID(),
+                orderId: ord.id,
+                previousStatus,
+                newStatus: ord.status,
+                adminId: actor.id,
+                note: "Marked delivered when the order chat was closed",
+                createdAt: now,
+              });
             } else if (
               !["COMPLETED", "CANCELLED", "REFUNDED"].includes(ord.status)
             ) {

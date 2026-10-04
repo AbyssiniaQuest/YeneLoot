@@ -1579,3 +1579,53 @@ img {
 }
 
 
+
+/* Delivery estimate / problem shown to a customer for an Item Shop gift */
+.gift-delivery-notice {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.08);
+  color: #6ee7b7;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.gift-delivery-notice.blocked {
+  border-color: rgba(255, 146, 152, 0.45);
+  background: rgba(255, 146, 152, 0.1);
+  color: var(--danger);
+}
+.gift-delivery-notice.warn {
+  border-color: rgba(234, 179, 8, 0.35);
+  background: rgba(234, 179, 8, 0.1);
+  color: #fde047;
+}
+.gift-delivery-notice strong {
+  font-weight: 700;
+}
+.gift-requirements {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.gift-requirements h3 {
+  margin: 0;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text, inherit);
+}
+.gift-requirements ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}

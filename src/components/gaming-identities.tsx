@@ -22,6 +22,7 @@ import { allowedIdentity } from "@/lib/epic-workflow";
 import type {
   PublicBotFriendship,
   PublicFriendshipCheck,
+  PublicGiftDelivery,
 } from "@/lib/friendship-check";
 
 export type LinkedIdentityInput = {
@@ -33,8 +34,8 @@ export type LinkedIdentityInput = {
 export type BotFriendshipDetail = PublicBotFriendship;
 export type FriendshipCheckState = PublicFriendshipCheck;
 
-const WAIT_POLICY =
-  "Epic Games requires 48 hours of friendship before gifts can be received. You can place your order now, and we will deliver it as soon as the timer completes.";
+const waitPolicy = (hours: number) =>
+  `Epic Games requires ${hours} hours of friendship before gifts can be received. You can place your order now. We deliver once the ${hours} hours have passed and your payment is verified, as long as the item is still available.`;
 
 export function GamingIdentityFields({
   epic,
@@ -45,6 +46,7 @@ export function GamingIdentityFields({
   requirements,
   settings,
   productType,
+  productId,
   activeBots = [],
   onFriendshipCheck,
 }: {
@@ -56,6 +58,7 @@ export function GamingIdentityFields({
   requirements: RequirementFlags;
   settings: Settings;
   productType?: OrderType;
+  productId?: string;
   activeBots?: Array<{
     id: string;
     label: string;
@@ -65,12 +68,19 @@ export function GamingIdentityFields({
   onFriendshipCheck?: (
     status: FriendshipCheckState["status"] | null,
     bestBot?: BotFriendshipDetail | null,
+    delivery?: PublicGiftDelivery | null,
   ) => void;
 }) {
   const epicPlatform = platforms.find((p) => p.code === "EPIC"),
     available = platforms.filter(
       (p) => p.code !== "EPIC" && allowedIdentity(p, requirements),
     );
+  // Friend-our-account steps and the live Epic check only apply to products
+  // that are gifted from one of our accounts. Games delivered another way
+  // never ask the shopper to befriend a bot.
+  const giftFlow =
+    productType === "FORTNITE_GIFT" || requirements.requireFriendRequest;
+  const requiredHours = (hours?: number) => hours ?? 48;
 
   const [checkResult, setCheckResult] = useState<FriendshipCheckState | null>(null);
   const [checking, setChecking] = useState(false);
@@ -85,10 +95,10 @@ export function GamingIdentityFields({
     const clearTimer = setTimeout(() => {
       setCheckResult(null);
       setCheckError(null);
-      onFriendshipCheck?.(null, null);
-      setChecking(trimmedEpic.length >= 3);
+      onFriendshipCheck?.(null, null, null);
+      setChecking(giftFlow && trimmedEpic.length >= 3);
     }, 0);
-    if (trimmedEpic.length < 3)
+    if (!giftFlow || trimmedEpic.length < 3)
       return () => {
         clearTimeout(clearTimer);
       };
@@ -102,14 +112,23 @@ export function GamingIdentityFields({
         const res = await fetch("/api/epic/check-friendship", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ customerEpicUsername: trimmedEpic }),
+          body: JSON.stringify({
+            customerEpicUsername: trimmedEpic,
+            ...(productType === "FORTNITE_GIFT" && productId
+              ? { productType, productId }
+              : {}),
+          }),
           cache: "no-store",
           signal: controller.signal,
         });
         if (res.ok) {
           const data: FriendshipCheckState = await res.json();
           setCheckResult(data);
-          onFriendshipCheck?.(data.status ?? null, data.bestBot ?? null);
+          onFriendshipCheck?.(
+            data.status ?? null,
+            data.bestBot ?? null,
+            data.delivery ?? null,
+          );
         } else {
           const data = await res.json().catch(() => null);
           setCheckResult(null);
@@ -118,7 +137,7 @@ export function GamingIdentityFields({
               ? data.error
               : "We could not verify your Epic friendship right now. You can still place your order.",
           );
-          onFriendshipCheck?.(null, null);
+          onFriendshipCheck?.(null, null, null);
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -127,7 +146,7 @@ export function GamingIdentityFields({
         setCheckError(
           "We could not reach the friendship checker. Check your connection; you can still place your order.",
         );
-        onFriendshipCheck?.(null, null);
+        onFriendshipCheck?.(null, null, null);
       } finally {
         if (!controller.signal.aborted) setChecking(false);
       }
@@ -138,7 +157,7 @@ export function GamingIdentityFields({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmedEpic]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [trimmedEpic, giftFlow, productType, productId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -162,8 +181,9 @@ export function GamingIdentityFields({
   };
 
   // The bot accounts to add: just names, nothing about their internal capacity.
-  const displayBots =
-    activeBots.length > 0
+  const displayBots = !giftFlow
+    ? []
+    : activeBots.length > 0
       ? activeBots.map((b) => ({ id: b.id, displayName: b.displayName }))
       : checkResult?.bots?.map((b) => ({
           id: b.botId,
@@ -281,15 +301,12 @@ export function GamingIdentityFields({
               <div className="epic-status-header">
                 <CheckCircle2 size={16} />
                 <span>
-                  {`You are already friends with ${botName}!`}
-                  {checkResult.deliveryReady !== false &&
-                    " Ready for immediate delivery"}
+                  {`You are already friends with ${botName}! Eligible for delivery`}
                 </span>
               </div>
               <p>
-                {checkResult.deliveryReady !== false
-                  ? "You meet all Epic Games gifting requirements. Your items will be gifted as soon as payment is confirmed."
-                  : "You meet all Epic Games gifting requirements. Your order will be delivered automatically in our next delivery window."}
+                You meet Epic Games&apos; gifting requirement. We deliver your
+                item once your payment is verified.
               </p>
             </div>
           )}
@@ -305,11 +322,11 @@ export function GamingIdentityFields({
                 <Clock size={16} />
                 <span>
                   {checkResult.autoAccepted
-                    ? "Friend request detected and accepted! 48h cooldown started"
-                    : `Friends with ${botName} for ${checkResult.elapsedHours ?? 0}h — ${checkResult.hoursRemaining ?? 48}h remaining until gifting unlocks.`}
+                    ? `Friend request detected and accepted! ${requiredHours(checkResult.requiredHours)}h cooldown started`
+                    : `Friends with ${botName} for ${checkResult.elapsedHours ?? 0}h — ${checkResult.hoursRemaining ?? requiredHours(checkResult.requiredHours)}h remaining until gifting unlocks.`}
                 </span>
               </div>
-              <p>{WAIT_POLICY}</p>
+              <p>{waitPolicy(requiredHours(checkResult.requiredHours))}</p>
             </div>
           )}
 
@@ -330,7 +347,7 @@ export function GamingIdentityFields({
               </div>
               <p>
                 {checkResult.requestDirection === "OUTGOING"
-                  ? "Accept it in Epic Games Launcher or Fortnite to start the 48-hour countdown."
+                  ? `Accept it in Epic Games Launcher or Fortnite to start the ${requiredHours(checkResult.requiredHours)}-hour countdown.`
                   : "We are accepting it now. Check again in a moment."}
               </p>
             </div>
@@ -350,7 +367,7 @@ export function GamingIdentityFields({
                 </span>
               </div>
               <p>
-                Once you send the request we accept it automatically and the 48-hour countdown begins.
+                Once you send the request we accept it automatically and the {requiredHours(checkResult.requiredHours)}-hour countdown begins.
               </p>
             </div>
           )}
@@ -390,6 +407,29 @@ export function GamingIdentityFields({
             </div>
           )}
 
+          {/* When this item can reach the shopper, or why it can't */}
+          {checkResult.delivery?.message && (
+            <div
+              className={`gift-delivery-notice ${checkResult.delivery.verdict === "TOO_LATE" ? "blocked" : checkResult.delivery.verdict === "UNKNOWN" ? "warn" : ""}`}
+              role="status"
+              data-testid="gift-delivery-notice"
+              data-verdict={checkResult.delivery.verdict}
+            >
+              <span>{checkResult.delivery.message}</span>
+            </div>
+          )}
+
+          {/* An answer from saved records, not from Epic itself */}
+          {checkResult.live === false && (
+            <p
+              className="epic-stale-note"
+              data-testid="epic-stale-note"
+              style={{ margin: 0, fontSize: "0.76rem", color: "var(--muted)" }}
+            >
+              ℹ️ Status shown from our last saved record, not a live check with Epic.
+            </p>
+          )}
+
           {/* Several bots: each one's friendship status, nothing else */}
           {breakdown && (
             <ul
@@ -406,7 +446,7 @@ export function GamingIdentityFields({
                   )}
                   {b.status === "WAITING_PERIOD" && (
                     <span className="epic-pill pill-waiting">
-                      <Clock size={12} /> {b.hoursRemaining ?? 48}h wait
+                      <Clock size={12} /> {b.hoursRemaining ?? requiredHours(checkResult.requiredHours)}h wait
                     </span>
                   )}
                   {b.status === "PENDING_REQUEST" && (

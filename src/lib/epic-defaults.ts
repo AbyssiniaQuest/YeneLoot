@@ -28,7 +28,7 @@ export const epicSettings: EpicSettings = {
   friendWaitingMessage:
     "Your friend request to {{seller}} has been recorded. Estimated eligibility: {{date}}. The configured waiting period is {{hours}} hours. YeneLoot will manually verify eligibility and availability before fulfillment; this is not a promised delivery time.",
   manualAssignmentMessage:
-    "Your order is saved. Contact our team with your order number. We will check availability and assign one Epic account for you to add. Return to this order page for the exact username and next steps. Please wait for our confirmation before paying.",
+    "Your order is saved. Contact our team with your order number. We will check availability and assign one Epic account for you to add. Return to this order page for the exact username and next steps.",
   ethiopianAccountNoticeText:
     "This service is for Ethiopian Epic accounts. We confirm account eligibility manually. Your order and delivery conversation stay in your YeneLoot account.",
   ethiopianAccountConfirmationText:

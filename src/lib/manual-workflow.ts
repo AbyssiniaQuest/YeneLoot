@@ -8,6 +8,7 @@ import {
   sellerAvailable,
 } from "./epic-workflow";
 import { assertPermission } from "./permissions";
+import { giftOrderHealth } from "./gift-schedule";
 const uid = () => crypto.randomUUID();
 export const approvalFor = (s: State, o: Order) =>
   s.orderApprovals.find((a) => a.orderId === o.id);
@@ -252,6 +253,10 @@ export function orderQueue(
     ["PENDING", "PROCESSING"].includes(o.refundStatus)
   )
     return "problem";
+  // An Item Shop item that has left the shop (or can no longer be delivered in
+  // time) needs a person to decide: deliver anyway, or refund.
+  const delivery = giftOrderHealth(s, o, now).state;
+  if (delivery === "ITEM_LEFT" || delivery === "TOO_LATE") return "problem";
   if (o.paymentStatus === "PENDING") return "payment";
   if (!availabilityApproved(s, o, now)) return "reply";
   const requirements = orderRequirements(s, o),

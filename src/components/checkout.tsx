@@ -18,6 +18,11 @@ import type {
 } from "@/lib/epic-types";
 import { customerText } from "@/lib/epic-defaults";
 import { allowedIdentity } from "@/lib/epic-workflow";
+import { formatEat, giftWaitHours } from "@/lib/gift-schedule";
+import type {
+  PublicGiftDelivery,
+  PublicGiftWindow,
+} from "@/lib/friendship-check";
 import {
   GamingIdentityFields,
   type LinkedIdentityInput,
@@ -38,6 +43,7 @@ export function CheckoutForm({
   onRequestSaved,
   savedAccounts = [],
   activeBots = [],
+  giftWindow = null,
 }: {
   product: {
     id: string;
@@ -57,6 +63,8 @@ export function CheckoutForm({
     displayName: string;
     isPrimary?: boolean;
   }>;
+  /** What the server knows about delivering this offer before it ends. */
+  giftWindow?: PublicGiftWindow | null;
   demo: boolean;
   cartLines?: CartLine[];
   onRequestSaved?: () => void;
@@ -107,6 +115,9 @@ export function CheckoutForm({
     [bestBot, setBestBot] = useState<BotFriendshipDetail | null>(
       () => getDraftSnapshot()?.bestBot || null,
     ),
+    [delivery, setDelivery] = useState<PublicGiftDelivery | null>(
+      () => getDraftSnapshot()?.delivery || null,
+    ),
     [key] = useState(() => crypto.randomUUID());
 
   // Auto-confirm the gift checkbox when customer is already a verified friend (>=48h)
@@ -127,10 +138,20 @@ export function CheckoutForm({
           review,
           friendshipStatus,
           bestBot,
+          delivery,
         }),
       );
     } catch {}
-  }, [draftStorageKey, epic, linked, draft, review, friendshipStatus, bestBot]);
+  }, [
+    draftStorageKey,
+    epic,
+    linked,
+    draft,
+    review,
+    friendshipStatus,
+    bestBot,
+    delivery,
+  ]);
 
   const gift =
     product.mode === "EPIC_GIFT" ||
@@ -141,6 +162,42 @@ export function CheckoutForm({
     : type === "GAME";
   const text = (v?: string) =>
     v ? customerText(v, { hours: settings.friendshipWaitHours }) : "";
+  const waitHours = giftWaitHours(settings);
+  // Befriending one of our accounts only applies where the gift is sent from one.
+  const friendFlow = type === "FORTNITE_GIFT" || requirements.requireFriendRequest;
+  const isGame = type === "GAME";
+  // A shopper we know can't be served in time is stopped here; the server
+  // checks again when the order is saved.
+  const deliveryBlocked = friendFlow && delivery?.verdict === "TOO_LATE";
+  // Before anything is typed: when the offer ends, and whether a brand-new
+  // friend would still make it.
+  const leavesAt = giftWindow?.bestCase.leavesAt
+    ? Date.parse(giftWindow.bestCase.leavesAt)
+    : NaN;
+  const leaves = Number.isFinite(leavesAt)
+    ? formatEat(leavesAt, settings.timezone)
+    : null;
+  const newFriendWhen = giftWindow?.newFriend.deliverableAt
+    ? formatEat(Date.parse(giftWindow.newFriend.deliverableAt), settings.timezone)
+    : null;
+  const windowNote =
+    friendFlow && giftWindow && leaves
+      ? giftWindow.newFriend.verdict === "TOO_LATE"
+        ? {
+            tone: "warn",
+            text: `${isGame ? `This price is a sale that ends on ${leaves}.` : `This item leaves the Item Shop on ${leaves}.`} Epic requires ${waitHours} hours of friendship before gifting, so only players who have already been friends with our account for ${waitHours}+ hours can order it now.`,
+          }
+        : {
+            tone: "",
+            text: `${isGame ? `This price is a sale that ends on ${leaves}.` : `This item leaves the Item Shop on ${leaves}.`} Add our account as soon as you can${newFriendWhen ? `: if you add it now, the earliest delivery is ${newFriendWhen}` : ""}.`,
+          }
+      : null;
+  const deliveryTone =
+    delivery?.verdict === "TOO_LATE"
+      ? "blocked"
+      : delivery?.verdict === "UNKNOWN"
+        ? "warn"
+        : "";
   async function create() {
     if (!draft) return;
     setBusy(true);
@@ -237,14 +294,25 @@ export function CheckoutForm({
             settings={settings}
             productType={type}
             activeBots={activeBots}
-            onFriendshipCheck={(status, bot) => {
+            productId={product.id}
+            onFriendshipCheck={(status, bot, deliveryInfo) => {
               setFriendshipStatus(status);
               setBestBot(bot ?? null);
+              setDelivery(deliveryInfo ?? null);
               // The name changed (or could not be checked): a "ready" answer
               // for the old name must not leave the confirmation ticked.
               if (status === null) setGiftConfirmed(false);
             }}
           />
+          {windowNote && (
+            <div
+              className={`gift-delivery-notice ${windowNote.tone}`}
+              role="status"
+              data-testid="gift-window-note"
+            >
+              <span>{windowNote.text}</span>
+            </div>
+          )}
           <div className="form-grid">
             {settings.phoneField !== "DISABLED" && (
               <label>
@@ -291,7 +359,11 @@ export function CheckoutForm({
                 )}
           </p>
           <div className="sticky-cta-bar">
-            <Button type="submit" className="checkout-submit">
+            <Button
+              type="submit"
+              className="checkout-submit"
+              disabled={deliveryBlocked}
+            >
               Review gaming account <ArrowRight size={18} />
             </Button>
           </div>
@@ -328,50 +400,76 @@ export function CheckoutForm({
             />
             <span>{settings.identityConfirmationText}</span>
           </label>
-          {gift && (
-            friendshipStatus === "ELIGIBLE" ? (
-              bestBot && bestBot.deliveryReady === false ? (
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  background: "rgba(234, 179, 8, 0.1)",
-                  border: "1px solid rgba(234, 179, 8, 0.35)",
-                  color: "#fde047",
-                  fontSize: "0.88rem",
-                  fontWeight: 600,
-                }}>
-                  ⏱️ Friends with {bestBot.botUsername} — Delivery starts in our next delivery window
-                </div>
-              ) : (
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  background: "rgba(16, 185, 129, 0.1)",
-                  border: "1px solid rgba(16, 185, 129, 0.35)",
-                  color: "#34d399",
-                  fontSize: "0.88rem",
-                  fontWeight: 600,
-                }}>
-                  🟢 Friends with {bestBot?.botUsername || "our bot"} — Ready for immediate delivery!
-                </div>
-              )
-            ) : (
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={giftConfirmed}
-                  onChange={(e) => setGiftConfirmed(e.target.checked)}
-                />
-                <span>{text(settings.giftConfirmationText)}</span>
-              </label>
-            )
+          {friendFlow && (
+            <section
+              className="gift-requirements"
+              aria-label="What Epic requires for gifting"
+              data-testid="gift-requirements"
+            >
+              <h3>Before we can deliver</h3>
+              <ul>
+                <li>
+                  Your Epic account is friends with ours and at least{" "}
+                  {waitHours} hours have passed since the friendship started.
+                </li>
+                <li>
+                  The display name above is exactly right. We can only gift to
+                  that account.
+                </li>
+                {!isGame && (
+                  <li>You don&apos;t already own this item.</li>
+                )}
+                <li>
+                  Keep our account on your friends list until your gift
+                  arrives. Removing it restarts the {waitHours}-hour wait.
+                </li>
+                {isGame && (
+                  <li>
+                    Accept the gift within 14 days of it being sent. Epic
+                    returns gifts that aren&apos;t accepted in time, and
+                    allows only one pending gift at a time, so accept one
+                    before the next arrives.
+                  </li>
+                )}
+              </ul>
+            </section>
           )}
+          {gift &&
+            (friendshipStatus === "ELIGIBLE" ? (
+              <div
+                className={`gift-delivery-notice ${deliveryTone}`}
+                role="status"
+                data-testid="friendship-review-banner"
+              >
+                <strong>
+                  🟢 Friends with {bestBot?.botUsername || "our account"}
+                </strong>
+                <span>
+                  {delivery?.message ||
+                    "You are eligible for delivery once your payment is verified."}
+                </span>
+              </div>
+            ) : (
+              <>
+                {delivery?.message && deliveryTone && (
+                  <div
+                    className={`gift-delivery-notice ${deliveryTone}`}
+                    role="status"
+                    data-testid="friendship-review-banner"
+                  >
+                    <span>{delivery.message}</span>
+                  </div>
+                )}
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={giftConfirmed}
+                    onChange={(e) => setGiftConfirmed(e.target.checked)}
+                  />
+                  <span>{text(settings.giftConfirmationText)}</span>
+                </label>
+              </>
+            ))}
           {needsRegionConfirmation && (
             <label className="checkbox-row">
               <input
@@ -396,6 +494,7 @@ export function CheckoutForm({
                 busy ||
                 !identityConfirmed ||
                 (needsRegionConfirmation && !accepted) ||
+                deliveryBlocked ||
                 (gift && !giftConfirmed && friendshipStatus !== "ELIGIBLE")
               }
             >

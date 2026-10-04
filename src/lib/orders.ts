@@ -14,7 +14,18 @@ import {
   verifyFriendship,
   activeFriendship,
   orderRequirements,
+  addAdminNote,
+  ITEM_LEFT_NOTE,
 } from "./epic-workflow";
+import {
+  activeSaleEndsAtMs,
+  giftPlanMessage,
+  giftWaitHours,
+  itemAvailability,
+  planGiftDelivery,
+  type GiftFriendFact,
+  type GiftPlan,
+} from "./gift-schedule";
 import { randomUUID, createHash } from "node:crypto";
 import type { Order, State, Staff } from "./types";
 import {
@@ -99,12 +110,22 @@ export function resolveProduct(state: State, type: string, id: string) {
   }
   throw new Error("Unknown product type");
 }
+/**
+ * What the server learned from Epic just before the order was saved: the
+ * customer's friendship with each of our gifting accounts (`null` if Epic could
+ * not be asked), plus gifts already planned for earlier lines of the same cart.
+ */
+export type GiftOrderContext = {
+  facts: GiftFriendFact[] | null;
+  planned?: Array<{ botId: string; atMs: number }>;
+};
 export function createOrder(
   state: State,
   raw: CheckoutInput,
   token: string,
   now = new Date(),
   assignedSupport?: ContactMethod | null,
+  gift?: GiftOrderContext,
 ): Order {
   const input = checkoutSchema.parse(raw);
   const existing = state.orders.find(
@@ -185,6 +206,54 @@ export function createOrder(
     )
   )
     throw new Error("Payment method is unavailable");
+  // Will the gift actually reach this customer before the offer ends? Checked
+  // here on the server, whatever the browser claimed.
+  let plan: GiftPlan | null = null;
+  if (requirements.requireFriendRequest || input.orderType === "FORTNITE_GIFT") {
+    const waitHours = giftWaitHours(settings);
+    if (input.orderType === "FORTNITE_GIFT")
+      plan = planGiftDelivery({
+        state,
+        now,
+        productId: product.id,
+        facts: gift?.facts ?? null,
+        region,
+        waitHours,
+        extraPlanned: gift?.planned,
+      });
+    else if (input.orderType === "GAME") {
+      // A game is bought at the price in force on the day it is gifted, so a
+      // sale that ends before delivery would change what we pay for it.
+      const saleEnd = activeSaleEndsAtMs(
+        state.games.find((g) => g.id === product.id),
+        now,
+      );
+      if (saleEnd !== null)
+        plan = planGiftDelivery({
+          state,
+          now,
+          type: "GAME",
+          leavesAtMs: saleEnd,
+          facts: gift?.facts ?? null,
+          region,
+          waitHours,
+        });
+    }
+    // With no gifting account online the order is still saved unassigned (the
+    // team assigns one later); the checkout page itself tells shoppers when our
+    // accounts are offline. Only a certain miss of the deadline stops the order.
+    if (plan && plan.verdict === "TOO_LATE")
+      throw new Error(
+        input.orderType === "GAME"
+          ? "This sale ends before we can deliver the game to you (Epic requires 48 hours of friendship before gifting), so we can't offer it at this price. Please check back after the sale or choose another game."
+          : giftPlanMessage(plan, {
+              timezone: settings.timezone,
+              waitHours,
+            }),
+      );
+    if (plan?.botId && plan.deliverableAtMs !== null)
+      gift?.planned?.push({ botId: plan.botId, atMs: plan.deliverableAtMs });
+  }
   const timestamp = now.toISOString(),
     support =
       assignedSupport === undefined
@@ -215,7 +284,24 @@ export function createOrder(
     productImageSnapshot: product.image,
     sourceUsdSnapshot: product.sourceUsd,
     sourceVbucksSnapshot: product.sourceVbucks,
-    ...(input.orderType === "FORTNITE_GIFT" ? {shopSnapshotId: state.shopHealth.snapshotId ?? state.shopHealth.lastUpdated} : {}),
+    ...(input.orderType === "FORTNITE_GIFT"
+      ? {
+          shopSnapshotId:
+            state.shopHealth.snapshotId ?? state.shopHealth.lastUpdated,
+        }
+      : {}),
+    ...(plan
+      ? {
+          itemLeavesAt:
+            plan.leavesAtMs !== null
+              ? new Date(plan.leavesAtMs).toISOString()
+              : null,
+          deliverableAt:
+            plan.deliverableAtMs !== null
+              ? new Date(plan.deliverableAtMs).toISOString()
+              : null,
+        }
+      : {}),
     etbTotal: product.total,
     pricingRuleIdSnapshot: product.ruleId,
     exchangeRateSnapshot: settings.usdToEtbRate,
@@ -260,11 +346,16 @@ export function createOrder(
     createdAt: timestamp,
     updatedAt: timestamp,
   });
+  // The account to add as a friend. If Epic told us which of our accounts this
+  // customer is already friends with (or is closest to), that one wins, so an
+  // existing friendship is never thrown away by assigning a different account.
+  const byId = (id?: string | null) =>
+    id ? state.sellerAccounts.find((a) => a.id === id) : undefined;
   const suggested = requirements.requireFriendRequest
-    ? (state.sellerAccounts.find(
-        (a) =>
-          a.id === matchingRelationships(state, order)[0]?.sellerEpicAccountId,
-      ) ?? suggestSellerEpicAccount(state, order, now))
+    ? ((plan?.friendshipKnown ? byId(plan.botId) : undefined) ??
+      byId(matchingRelationships(state, order)[0]?.sellerEpicAccountId) ??
+      byId(plan?.botId) ??
+      suggestSellerEpicAccount(state, order, now, input.orderType))
     : null;
   state.orderRequirements.push({
     ...requirements,
@@ -326,6 +417,44 @@ export function createOrder(
   });
   return order;
 }
+/** Payment verified, friendship verified (when required) and no refund in the way. */
+export function assertOrderReadyForFulfillment(state: State, order: Order) {
+  if (order.paymentStatus !== "VERIFIED")
+    throw new Error("Verify payment before fulfillment");
+  if (
+    orderRequirements(state, order).requireFriendRequest &&
+    activeFriendship(state, order)?.status !== "VERIFIED"
+  )
+    throw new Error("Verify friendship and assign a seller first");
+  if (
+    order.refundStatus !== "NONE" &&
+    order.refundStatus !== "REJECTED" &&
+    order.refundStatus !== "PARTIAL"
+  )
+    throw new Error("Resolve the refund before fulfillment");
+}
+
+/**
+ * Marks an order delivered. Gifts sent from one of our accounts are also
+ * written to the fulfillment ledger, which is what counts a bot's daily gifts.
+ */
+export function completeOrderDelivery(
+  state: State,
+  order: Order,
+  timestamp: string,
+) {
+  order.status = "COMPLETED";
+  order.fulfillmentStatus = "DELIVERED";
+  order.completedAt = timestamp;
+  if (order.fulfillmentMode === "EPIC_GIFT")
+    state.giftFulfillments.push({
+      id: randomUUID(),
+      orderId: order.id,
+      sellerAccountId: order.sellerAccountId!,
+      giftedAt: timestamp,
+      fulfillmentType: order.fulfillmentMode,
+    });
+}
 export function updateOrder(
   state: State,
   raw: z.infer<typeof orderActionSchema>,
@@ -367,21 +496,7 @@ export function updateOrder(
     ].includes(input.action)
   )
     throw new Error("This order is closed. Use notes or the refund flow.");
-  const ready = () => {
-    if (order.paymentStatus !== "VERIFIED")
-      throw new Error("Verify payment before fulfillment");
-    if (
-      orderRequirements(state, order).requireFriendRequest &&
-      activeFriendship(state, order)?.status !== "VERIFIED"
-    )
-      throw new Error("Verify friendship and assign a seller first");
-    if (
-      order.refundStatus !== "NONE" &&
-      order.refundStatus !== "REJECTED" &&
-      order.refundStatus !== "PARTIAL"
-    )
-      throw new Error("Resolve the refund before fulfillment");
-  };
+  const ready = () => assertOrderReadyForFulfillment(state, order);
   if (input.action === "approve-availability") {
     resolveProduct(state, order.orderType, order.productId);
     approveAvailability(state, order, admin, true, input.note ?? "", now);
@@ -468,17 +583,7 @@ export function updateOrder(
   }
   if (input.action === "complete") {
     ready();
-    order.status = "COMPLETED";
-    order.fulfillmentStatus = "DELIVERED";
-    order.completedAt = timestamp;
-    if (order.fulfillmentMode === "EPIC_GIFT")
-      state.giftFulfillments.push({
-        id: randomUUID(),
-        orderId: order.id,
-        sellerAccountId: order.sellerAccountId!,
-        giftedAt: timestamp,
-        fulfillmentType: order.fulfillmentMode,
-      });
+    completeOrderDelivery(state, order, timestamp);
   }
   if (input.action === "cancel") {
     if (order.paymentStatus === "PENDING")
@@ -611,6 +716,20 @@ export function updateOrder(
               : "PAID";
     if (refunded >= order.etbTotal) order.paymentStatus = "REFUNDED";
   }
+  // An admin acting on a paid-or-queued Item Shop order whose item has left the
+  // shop gets an explicit note on the order, so nobody fulfils it blindly.
+  if (
+    order.orderType === "FORTNITE_GIFT" &&
+    !["COMPLETED", "CANCELLED", "REFUNDED", "FAILED"].includes(order.status) &&
+    [
+      "verify-payment",
+      "verify-friendship",
+      "reuse-friendship",
+      "processing",
+    ].includes(input.action) &&
+    itemAvailability(state, order.productId, now).gone
+  )
+    addAdminNote(order, ITEM_LEFT_NOTE);
   order.updatedAt = timestamp;
   state.orderHistory.push({
     id: randomUUID(),

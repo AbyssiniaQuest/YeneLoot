@@ -10,6 +10,11 @@ import type {
 import { hasPermission, type Permission } from "./permissions";
 import { activeFriendship, orderRequirements } from "./epic-workflow";
 import { availabilityApproved } from "./manual-workflow";
+import {
+  assertGiftDeliverable,
+  formatEat,
+  type GiftFriendFact,
+} from "./gift-schedule";
 export type PortalActor =
   { kind: "CUSTOMER"; id: string } | { kind: "ADMIN"; id: string; role: Role };
 const id = () => crypto.randomUUID();
@@ -338,7 +343,13 @@ export function paymentGroup(s: State, order: Order) {
 }
 export const normalizeReference = (value: string) =>
   value.trim().toUpperCase();
-export function beginPaymentSession(s: State, orderId: string, customerId: string, methodId: string) {
+export function beginPaymentSession(
+  s: State,
+  orderId: string,
+  customerId: string,
+  methodId: string,
+  gift?: { facts: GiftFriendFact[] | null; enforce?: boolean },
+) {
   const order = ownOrder(s, orderId, customerId), group = paymentGroup(s, order);
   if (group.orders.some((o) => o.paymentStatus === "VERIFIED" ||
     ["COMPLETED", "CANCELLED", "FAILED", "REFUNDED"].includes(o.status)))
@@ -349,6 +360,11 @@ export function beginPaymentSession(s: State, orderId: string, customerId: strin
   if (!method) throw new Error("Payment method is unavailable");
   if (group.orders.every((o) => o.paymentSession?.methodId === methodId && Date.parse(o.paymentSession.expiresAt) > Date.now()))
     return order.paymentSession!;
+  // Item Shop gifts: take payment only if the gift can still reach the customer
+  // before the item leaves the shop.
+  if (gift?.enforce !== false)
+    for (const item of group.orders)
+      assertGiftDeliverable(s, item, { facts: gift?.facts });
   const startedAt = stamp();
   const session = {
     methodId,
@@ -387,6 +403,20 @@ export function cancelPaymentSession(
     group = paymentGroup(s, order);
   if (order.paymentStatus === "VERIFIED" || ["COMPLETED", "DELIVERED"].includes(order.fulfillmentStatus))
     throw new Error("Verified or completed orders cannot be cancelled online. Please contact support.");
+  // A reference that is queued or being checked can still turn into a verified
+  // payment (automatically or by an admin). Cancelling now would leave a paid
+  // order closed, so it has to go through support.
+  if (
+    group.orders.some((o) => o.paymentStatus === "PENDING") ||
+    s.paymentVerifications.some(
+      (v) =>
+        v.groupKey === group.key &&
+        !["FAILED", "REJECTED", "VERIFIED"].includes(v.status),
+    )
+  )
+    throw new Error(
+      "A payment reference has already been submitted and is currently being verified. Please contact support to request a cancellation.",
+    );
   const now = stamp();
   for (const item of group.orders) {
     if (["COMPLETED", "REFUNDED"].includes(item.status)) continue;
@@ -857,7 +887,12 @@ export function sendDelivery(
   });
   return delivery;
 }
-export function syncOrderConversation(s: State, order: Order, before: Order) {
+export function syncOrderConversation(
+  s: State,
+  order: Order,
+  before: Order,
+  verifiedBy: "manual" | "automatic" = "manual",
+) {
   const c = s.conversations?.find((c) => c.orderId === order.id);
   if (!c) return;
   if (before.status !== order.status) {
@@ -883,7 +918,9 @@ export function syncOrderConversation(s: State, order: Order, before: Order) {
     systemMessage(
       s,
       c,
-      "The assigned Epic friendship has been manually verified.",
+      verifiedBy === "automatic"
+        ? "Epic confirmed your friendship with the assigned account is old enough for gifting."
+        : "The assigned Epic friendship has been verified by our team.",
     );
   if (
     before.estimatedEligibilityAt !== order.estimatedEligibilityAt &&
@@ -892,7 +929,7 @@ export function syncOrderConversation(s: State, order: Order, before: Order) {
     systemMessage(
       s,
       c,
-      `Estimated friendship eligibility: ${order.estimatedEligibilityAt}. Staff verification is still required.`,
+      `Estimated friendship eligibility: ${formatEat(Date.parse(order.estimatedEligibilityAt), s.settings.timezone)}. We confirm it before delivery.`,
     );
   if (before.refundStatus !== order.refundStatus)
     systemMessage(

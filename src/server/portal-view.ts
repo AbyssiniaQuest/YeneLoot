@@ -9,6 +9,7 @@ import {
   type PortalActor,
 } from "@/lib/portal-workflow";
 import { activeFriendship, orderRequirements } from "@/lib/epic-workflow";
+import { giftOrderNotice } from "@/lib/gift-delivery";
 export function safeOrder(order: Order) {
   return {
     id: order.id,
@@ -177,6 +178,13 @@ export function paymentView(s: State, order: Order) {
   return {
     order: safeOrder(order),
     items: group.orders.map(safeOrder),
+    // One delivery sentence per Item Shop gift: when it can arrive, or why it can't.
+    deliveryNotices: group.orders.flatMap((o) => {
+      const notice = giftOrderNotice(s, o);
+      return notice
+        ? [{ orderId: o.id, productTitle: o.productTitleSnapshot, ...notice }]
+        : [];
+    }),
     total: group.total,
     paymentSession: order.paymentSession ?? null,
     sessionExpired: Boolean(order.paymentSession && Date.parse(order.paymentSession.expiresAt) <= Date.now()),
