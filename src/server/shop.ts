@@ -16,13 +16,15 @@ export async function browseShop(
   state?: State,
 ): Promise<ShopPage> {
   const s = state ?? (await readStorefrontState());
+  // Only these three inputs exist; anything else in the query string is ignored
+  // and the values are clamped, so the cache key space stays small.
+  const rawPage = (input.get("page") ?? "").trim();
   const params = {
-    q: (input.get("q") ?? "").slice(0, 100),
-    category: input.get("category") || "All",
-    page: Math.max(
-      1,
-      Math.min(1000, Math.floor(Number(input.get("page"))) || 1),
-    ),
+    q: (input.get("q") ?? "").trim().slice(0, 100),
+    category: (input.get("category") ?? "").trim().slice(0, 60) || "All",
+    page: /^\d{1,6}$/.test(rawPage)
+      ? Math.max(1, Math.min(1000, Number(rawPage)))
+      : 1,
   };
   let result: Omit<ShopPage, "items"> & { items: ShopItem[] };
   if (!supabaseConfigured()) {

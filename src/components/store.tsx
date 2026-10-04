@@ -7,12 +7,12 @@ import {
   Wallet,
   Send,
   ChevronRight,
-  CircleUserRound,
 } from "lucide-react";
 import type { Game, State } from "@/lib/types";
 import { gameCardData } from "@/lib/game-card";
 import { GameCardView, ProductArt } from "./game-card-view";
 import { HeaderSearch } from "./store-client";
+import { AccountLink } from "./account-link";
 export function Brand({
   name = "YeneLoot",
   logoUrl = "",
@@ -56,9 +56,7 @@ export function Header({ state }: { state: State; demo: boolean }) {
       <div className="header-actions">
         <HeaderSearch />
         <CartLink />
-        <Link prefetch className="portal-account-link" href="/account" aria-label="Account" title="Account">
-          <CircleUserRound size={23} aria-hidden="true" />
-        </Link>
+        <AccountLink />
       </div>
     </header>
   );

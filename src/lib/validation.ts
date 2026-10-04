@@ -180,6 +180,7 @@ export const settingsSchema = z
     chatAllowClosedReplies: z.boolean().default(false),
     paymentWindowMinutes: z.number().int().min(5).max(1440).default(60),
     paymentSubmissionLimit: z.number().int().min(1).max(20).default(5),
+    priceDropReviewPercent: z.number().min(1).max(100).default(60),
     supportTelegramUsername: z.string().trim().max(100).optional().default(""),
     supportDiscordUsername: z.string().trim().max(100).optional().default(""),
     storeName: nonempty,

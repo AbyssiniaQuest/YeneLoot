@@ -317,6 +317,7 @@ export function createSeed(): State {
       currency: "ETB",
         paymentWindowMinutes: 60,
         paymentSubmissionLimit: 5,
+        priceDropReviewPercent: 60,
         supportTelegramUsername: "yeneloot_support",
         supportDiscordUsername: "yeneloot",
       defaultSeoTitle: "YeneLoot — Loot for Less",

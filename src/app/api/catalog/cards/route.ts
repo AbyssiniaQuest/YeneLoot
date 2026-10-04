@@ -1,12 +1,20 @@
 import { readStorefrontState, browseCatalogRange } from "@/server/catalog";
 import { gameCardData } from "@/lib/game-card";
 import { CATALOG_PAGE_SIZE } from "@/lib/catalog-paging";
+import { limitResponse } from "@/server/route-limits";
 
+// Whole numbers only ("0x10", "1e3" and "-5" count as absent), clamped.
 const whole = (value: string | null, max: number) =>
-  Math.min(max, Math.max(0, Math.floor(Number(value)) || 0));
+  /^\d{1,9}$/.test(value ?? "") ? Math.min(max, Number(value)) : 0;
 
 // Card-ready catalog slices for the progressive /games grid.
 export async function GET(request: Request) {
+  const limited = await limitResponse(request, {
+    key: "catalog-cards",
+    store: "memory",
+    perIp: [240, 60],
+  });
+  if (limited) return limited;
   const state = await readStorefrontState();
   if (state.settings.maintenanceMode)
     return Response.json({ items: [], total: 0 }, { status: 503 });
@@ -15,9 +23,9 @@ export async function GET(request: Request) {
   const limit = params.has("limit")
     ? Math.max(1, whole(params.get("limit"), CATALOG_PAGE_SIZE))
     : CATALOG_PAGE_SIZE;
-  const filters = new URLSearchParams(params);
-  for (const key of ["offset", "limit", "page"]) filters.delete(key);
-  const result = await browseCatalogRange(filters, offset, limit, state);
+  // browseCatalogRange whitelists the filters; offset, limit and page are
+  // handled here and never reach the cache key.
+  const result = await browseCatalogRange(params, offset, limit, state);
   return Response.json(
     {
       total: result.total,

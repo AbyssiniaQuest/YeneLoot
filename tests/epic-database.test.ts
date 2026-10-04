@@ -16,6 +16,11 @@ import {
   recordFriendship,
 } from "../src/lib/epic-workflow";
 import type { State } from "../src/lib/types";
+import {
+  sealAccountCredentials,
+  sealedSellerNotes,
+} from "../src/server/epic/credential-vault";
+import { sellerNotes } from "../src/lib/epic-accounts";
 it("migrates legacy SQLite orders without loss and persists identities in constrained relational rows", () => {
   const db = new DatabaseSync(":memory:");
   try {
@@ -135,6 +140,44 @@ it("migrates legacy SQLite orders without loss and persists identities in constr
         .all()
         .map((r) => r.name),
     ).not.toContain("data");
+  } finally {
+    db.close();
+  }
+});
+
+it("stores sealed Epic credentials as ciphertext and never writes plaintext notes", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(
+      "CREATE TABLE app_state(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,data TEXT NOT NULL)",
+    );
+    const seed = createSeed(),
+      account = {
+        ...seed.sellerAccounts[0],
+        deviceId: "plain-device",
+        secret: "plain-secret",
+        launcherAuth: "plain-launcher",
+      };
+    // The lib helper refuses to write plaintext credentials into notes.
+    expect(() => sellerNotes(account)).toThrow();
+    expect(sealAccountCredentials(account)).toBe(true);
+    account.notes = sealedSellerNotes(account);
+    db.prepare("INSERT INTO app_state VALUES(1,0,?)").run(JSON.stringify(seed));
+    migrateEpicSqlite(db);
+    const raw = JSON.parse(
+      (db.prepare("SELECT data FROM app_state WHERE id=1").get() as { data: string }).data,
+    ) as State;
+    const loaded = loadEpicRows(db, raw);
+    loaded.sellerAccounts[0] = account;
+    db.exec("BEGIN");
+    saveEpicRows(db, loaded);
+    db.exec("COMMIT");
+    const dump = JSON.stringify(
+      db.prepare("SELECT * FROM seller_epic_accounts").all(),
+    );
+    expect(dump).toContain("enc:");
+    for (const plain of ["plain-device", "plain-secret", "plain-launcher"])
+      expect(dump).not.toContain(plain);
   } finally {
     db.close();
   }

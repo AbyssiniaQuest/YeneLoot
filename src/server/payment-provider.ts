@@ -178,7 +178,9 @@ export async function processVerification(verificationId?: string) {
       "Verification attempt started",
     );
     return { job: structuredClone(job), payment: structuredClone(payment) };
-  });
+    // Payment jobs only touch payments, orders and conversations, never games
+    // or prices, so the games catalog is not loaded for this write.
+  }, { gameIds: [] });
   if (!claim) return false;
   if (claim.payment.adapter === "VERIFY_ET") {
     const provider = new VerifyEtPaymentVerificationProvider();
@@ -245,7 +247,7 @@ export async function processVerification(verificationId?: string) {
           notifyPortal(s, c, "ADMIN", alert, "PAYMENT");
         }
       }
-    });
+    }, { gameIds: [] });
     return true;
   }
   let details: TransactionDetails | null = null,
@@ -338,6 +340,6 @@ export async function processVerification(verificationId?: string) {
       if (c)
         notifyPortal(s, c, "ADMIN", "Payment needs manual review", "PAYMENT");
     }
-  });
+  }, { gameIds: [] });
   return true;
 }

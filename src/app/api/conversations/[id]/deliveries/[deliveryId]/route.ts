@@ -29,9 +29,11 @@ export async function POST(
       throw new Error("Forbidden: delivery not available");
     if (input.action === "reveal") {
       if (!d.codeEncrypted) throw new Error("No delivery code on this record");
-      const code = decryptDeliveryCode(d.codeEncrypted);
+      const code = decryptDeliveryCode(d.codeEncrypted, d.id);
+      // An audit entry only: no games catalog needed.
       await mutateState((state) =>
         auditPortal(state, actor.id, "delivery-code-viewed", d.id),
+        { gameIds: [] },
       );
       return Response.json(
         { code },
@@ -45,7 +47,7 @@ export async function POST(
       const delivery = state.deliveries.find((v) => v.id === d.id)!;
       delivery.acknowledgedAt ??= new Date().toISOString();
       auditPortal(state, actor.id, "delivery-acknowledged", d.id);
-    });
+    }, { gameIds: [] });
     return Response.json({ ok: true });
   } catch (error) {
     return apiError(error);

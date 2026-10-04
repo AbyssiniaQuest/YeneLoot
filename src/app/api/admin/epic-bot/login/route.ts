@@ -10,6 +10,13 @@ import {
 import { syncAccountAllMetrics } from "@/server/epic/client";
 import { apiError, readJson } from "@/server/http";
 import type { SellerAccount } from "@/lib/types";
+import { redactSellerAccount } from "@/lib/epic-accounts";
+import {
+  encryptCredential,
+  isEncryptedCredential,
+  sealAccountCredentials,
+  sealedSellerNotes,
+} from "@/server/epic/credential-vault";
 
 const loginSchema = z.union([
   z
@@ -38,7 +45,9 @@ const loginSchema = z.union([
 export async function POST(request: Request) {
   try {
     assertOrigin(request);
-    const admin = await requireAdmin("fortnite");
+    // Adding or re-logging a bot changes who customers send gifts to and
+    // stores account credentials: super admins only.
+    const admin = await requireAdmin("bots");
     const input = loginSchema.parse(await readJson(request));
 
     let accountId: string | null = null;
@@ -61,6 +70,8 @@ export async function POST(request: Request) {
       accountId = input.accountId.trim();
       deviceId = input.deviceId.trim();
       secret = input.secret.trim();
+      if (isEncryptedCredential(deviceId) || isEncryptedCredential(secret))
+        throw new Error("Enter the plain device id and secret from Epic");
       displayName = input.displayName?.trim() || "";
     } else {
       displayName = input.displayName.trim();
@@ -76,6 +87,16 @@ export async function POST(request: Request) {
     if (!displayName) {
       displayName = accountId ? `Epic_${accountId.slice(0, 6)}` : "Epic Bot";
     }
+
+    // From here on credentials only exist as ciphertext in state and notes.
+    // Encrypt up front so a missing EPIC_CREDENTIAL_KEY fails before any write.
+    const sealedDeviceId = deviceId ? encryptCredential(deviceId, "deviceId") : null;
+    const sealedSecret = secret ? encryptCredential(secret, "secret") : null;
+    // (A manual, credential-less entry has nothing to seal.)
+    const sealedLauncherAuth =
+      launcherAuth && deviceId && secret
+        ? encryptCredential(launcherAuth, "launcherAuth")
+        : null;
 
     // Save account to database (True multi-account: match strictly on unique epicAccountId)
     const saved = await mutateState((s) => {
@@ -96,9 +117,11 @@ export async function POST(request: Request) {
         existing.displayName = displayName;
         existing.label = displayName;
         if (accountId) existing.epicAccountId = accountId;
-        if (deviceId) existing.deviceId = deviceId;
-        if (secret) existing.secret = secret;
-        if (launcherAuth) existing.launcherAuth = launcherAuth;
+        if (sealedDeviceId) existing.deviceId = sealedDeviceId;
+        if (sealedSecret) existing.secret = sealedSecret;
+        if (sealedLauncherAuth) existing.launcherAuth = sealedLauncherAuth;
+        // Any legacy plaintext left on this row is re-sealed as well.
+        sealAccountCredentials(existing);
         existing.isHidden = false;
         existing.isEnabled = true;
         existing.isActive = true;
@@ -116,9 +139,8 @@ export async function POST(request: Request) {
         }
         meta.epicAccountId =
           accountId || existing.epicAccountId || existing.accountReference;
-        if (deviceId) meta.deviceId = deviceId;
-        if (secret) meta.secret = secret;
-        if (launcherAuth) meta.launcherAuth = launcherAuth;
+        for (const field of ["deviceId", "secret", "launcherAuth"] as const)
+          if (existing[field] !== undefined) meta[field] = existing[field];
         meta.isHidden = false;
         meta.isDeleted = false;
         existing.notes = JSON.stringify(meta);
@@ -141,31 +163,14 @@ export async function POST(request: Request) {
         return existing;
       }
 
-      // Add as a new, distinct account record with credentials serialized into notes JSON
-      const initialMeta = {
-        epicAccountId: accountId || null,
-        deviceId: deviceId || null,
-        secret: secret || null,
-        launcherAuth: launcherAuth || null,
-        vbucksBalance: null,
-        vbucksSyncedAt: null,
-        availableSlots: null,
-        usedSlots: null,
-        giftingSyncedAt: null,
-        nextRecoveryText: null,
-        friendsCount: 0,
-        activeGifts: null,
-        isHidden: false,
-        isDeleted: false,
-      };
-
+      // Add as a new, distinct account record. Credentials are ciphertext.
       const newAccount: SellerAccount = {
         id: randomUUID(),
         label: displayName,
         displayName,
         accountReference: accountId || null,
         region: "GLOBAL",
-        notes: JSON.stringify(initialMeta),
+        notes: null,
         isEnabled: true,
         isActive: true,
         isPrimary: !hasPrimary, // First account becomes primary; subsequent accounts operate independently
@@ -174,12 +179,13 @@ export async function POST(request: Request) {
         lastCheckedAt: now,
         acceptNewOrders: true,
         epicAccountId: accountId || null,
-        deviceId: deviceId || null,
-        secret: secret || null,
-        launcherAuth: launcherAuth || null,
+        deviceId: sealedDeviceId,
+        secret: sealedSecret,
+        launcherAuth: sealedLauncherAuth,
         createdAt: now,
         updatedAt: now,
       };
+      newAccount.notes = sealedSellerNotes(newAccount, { friendsCount: 0 });
 
       s.sellerAccounts.push(newAccount);
 
@@ -217,7 +223,8 @@ export async function POST(request: Request) {
     return Response.json(
       {
         ok: true,
-        account: finalAccount,
+        // Never echo device credentials (or `notes`, which holds them).
+        account: redactSellerAccount(finalAccount),
         message: `Epic account "${displayName}" successfully connected and activated!`,
       },
       { headers: { "Cache-Control": "no-store" } },

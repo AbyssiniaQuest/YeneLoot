@@ -1,8 +1,13 @@
 import nextEnv from "@next/env";
 import { spawn } from "node:child_process";
-import { validateProductionEnv } from "./production-env.mjs";
+import {
+  validateProductionEnv,
+  productionEnvWarnings,
+} from "./production-env.mjs";
 nextEnv.loadEnvConfig(process.cwd(), false);
 const errors = validateProductionEnv(process.env);
+for (const warning of productionEnvWarnings(process.env))
+  console.warn(`WARNING: ${warning}`);
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);

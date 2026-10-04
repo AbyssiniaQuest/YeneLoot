@@ -2,6 +2,7 @@ import { approvalFor } from "@/lib/manual-workflow";
 import type { State, Order } from "@/lib/types";
 import {
   activeFriendship,
+  isUnverifiedFriendship,
   orderRequirements,
   sellerAvailable,
 } from "@/lib/epic-workflow";
@@ -11,8 +12,14 @@ import { ActionButton } from "./admin-forms";
 import { SellerAssignment } from "./seller-assignment";
 import { EpicAccountsExecutiveTable } from "./epic-admin-table";
 
-export function EpicAccountsAdmin({ state: s }: { state: State }) {
-  return <EpicAccountsExecutiveTable state={s} />;
+export function EpicAccountsAdmin({
+  state: s,
+  canManageBots = true,
+}: {
+  state: State;
+  canManageBots?: boolean;
+}) {
+  return <EpicAccountsExecutiveTable state={s} canManageBots={canManageBots} />;
 }
 
 export function OrderEpicAdmin({
@@ -118,7 +125,21 @@ export function OrderEpicAdmin({
         )}
         {!closed && (
           <div className="button-row">
-            {requirement.requireFriendRequest && r?.sentAt && !r.verifiedAt && (
+            {requirement.requireFriendRequest &&
+              r?.sentAt &&
+              !r.verifiedAt &&
+              isUnverifiedFriendship(o) && (
+                <p className="muted">
+                  Epic could not confirm this friendship, so the customer’s
+                  claimed time was not used. Check the Epic account, then use
+                  “Additional order actions” → “Verify friendship manually”
+                  with a note saying how you verified it.
+                </p>
+              )}
+            {requirement.requireFriendRequest &&
+              r?.sentAt &&
+              !r.verifiedAt &&
+              !isUnverifiedFriendship(o) && (
               <ActionButton
                 url="/api/admin/orders"
                 payload={{ orderId: o.id, action: "verify-friendship" }}

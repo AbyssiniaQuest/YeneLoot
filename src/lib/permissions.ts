@@ -4,6 +4,7 @@ export type Permission =
   | "pricing"
   | "orders"
   | "fortnite"
+  | "bots"
   | "content"
   | "settings"
   | "staff"
@@ -23,6 +24,8 @@ const permissions: Record<Role, Permission[]> = {
     "pricing",
     "orders",
     "fortnite",
+    // Epic bot accounts hold gift-sending credentials: super admins only.
+    "bots",
     "content",
     "settings",
     "staff",

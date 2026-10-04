@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import type { EmailOtpType } from "@supabase/supabase-js";
-import { authClient, sign } from "@/server/auth";
-import { completeOAuthProfile, safeNext } from "@/server/customer-auth";
+import { authClient } from "@/server/auth";
+import {
+  OAuthRefusedError,
+  completeOAuthProfile,
+  grantRecovery,
+  resolveAuthDestination,
+  safeNext,
+} from "@/server/customer-auth";
 const OTP_TYPES = new Set<EmailOtpType>([
   "signup",
   "email",
@@ -59,27 +65,25 @@ export async function GET(request: Request) {
     const next = safeNext(jar.get("yl-auth-next")?.value);
     jar.delete("yl-auth-next");
     if (recovery) {
-      jar.set(
-        "yl-recovery",
-        sign(
-          `recovery:${profile.authUserId}:${Math.floor(Date.now() / 3600000)}`,
-        ),
-        {
-          httpOnly: true,
-          sameSite: "strict",
-          secure: true,
-          path: "/",
-          maxAge: 1800,
-        },
-      );
+      await grantRecovery(profile);
       return NextResponse.redirect(
         new URL("/account/security?recovery=1", origin),
       );
     }
-    // Usernames are generated cleanly on first sign-in, so go straight to the
-    // destination. completeOAuthProfile() has already claimed guest orders.
-    return NextResponse.redirect(new URL(next, origin));
-  } catch {
+    // completeOAuthProfile() has already claimed guest orders. If the order in
+    // `next` still is not on this account, show the orders list with a notice
+    // rather than a 404 payment page.
+    return NextResponse.redirect(
+      new URL(await resolveAuthDestination(next, profile), origin),
+    );
+  } catch (error) {
+    if (error instanceof OAuthRefusedError) {
+      // Do not leave a half-finished session behind a refused sign-in.
+      try {
+        await (await authClient()).auth.signOut({ scope: "local" });
+      } catch {}
+      return loginRedirect(origin, error.notice);
+    }
     return loginRedirect(origin, "signin-failed");
   }
 }

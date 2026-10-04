@@ -6,13 +6,35 @@ import sharp from "sharp";
 import { isDemo, serviceClient } from "./repository";
 import { sessionSecret } from "./auth";
 import { createHash } from "node:crypto";
-function encryptionKey() {
+function parseKey(configured: string, name: string) {
+  const key = Buffer.from(configured, "base64");
+  if (key.length !== 32) throw new Error(`${name} must contain 32 bytes`);
+  return key;
+}
+function currentKeyId() {
+  const id = (process.env.DELIVERY_ENCRYPTION_KEY_ID || "k1").trim();
+  if (!/^[A-Za-z0-9_-]{1,16}$/.test(id))
+    throw new Error("DELIVERY_ENCRYPTION_KEY_ID is invalid");
+  return id;
+}
+/**
+ * The key for a ciphertext. New ciphertexts name the key that made them (`v2`
+ * format), so DELIVERY_ENCRYPTION_KEY can be rotated: give the new key a new
+ * DELIVERY_ENCRYPTION_KEY_ID and keep the old one as
+ * DELIVERY_ENCRYPTION_KEY_<OLD_ID> (for example DELIVERY_ENCRYPTION_KEY_K1).
+ * Legacy `v1` ciphertexts have no id and use the current key.
+ */
+function encryptionKey(keyId?: string) {
   const configured = process.env.DELIVERY_ENCRYPTION_KEY;
   if (configured) {
-    const key = Buffer.from(configured, "base64");
-    if (key.length !== 32)
-      throw new Error("Delivery encryption key must contain 32 bytes");
-    return key;
+    if (keyId && keyId !== currentKeyId()) {
+      const old =
+        process.env[`DELIVERY_ENCRYPTION_KEY_${keyId.toUpperCase().replace(/-/g, "_")}`];
+      if (!old)
+        throw new Error(`Delivery key "${keyId}" is not configured`);
+      return parseKey(old, "Delivery encryption key");
+    }
+    return parseKey(configured, "Delivery encryption key");
   }
   if (isDemo())
     return createHash("sha256")
@@ -22,29 +44,44 @@ function encryptionKey() {
     "Configure DELIVERY_ENCRYPTION_KEY before sending digital codes",
   );
 }
-export function encryptDeliveryCode(code: string): string {
+const deliveryAad = (deliveryId = "") => Buffer.from(`delivery:${deliveryId}`);
+/**
+ * New format: v2.<keyId>.<iv>.<tag>.<data>, with the delivery id as
+ * authenticated data when given (a code copied onto another delivery will not
+ * decrypt). Pass the id of the delivery the code is stored on.
+ */
+export function encryptDeliveryCode(code: string, deliveryId?: string): string {
   const iv = randomBytes(12),
     cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  cipher.setAAD(deliveryAad(deliveryId));
   const encrypted = Buffer.concat([
     cipher.update(code, "utf8"),
     cipher.final(),
   ]);
   return [
-    "v1",
+    "v2",
+    currentKeyId(),
     iv.toString("base64"),
     cipher.getAuthTag().toString("base64"),
     encrypted.toString("base64"),
   ].join(".");
 }
-export function decryptDeliveryCode(value: string): string {
-  const [version, iv, tag, data] = value.split(".");
-  if (version !== "v1")
-    throw new Error("Unsupported delivery encryption version");
+/** Reads v2 (key id, delivery-bound) and legacy v1 (no id, no AAD) values. */
+export function decryptDeliveryCode(value: string, deliveryId?: string): string {
+  const parts = value.split(".");
+  const [version] = parts;
+  let keyId: string | undefined, iv: string, tag: string, data: string;
+  if (version === "v2") [, keyId, iv, tag, data] = parts;
+  else if (version === "v1") [, iv, tag, data] = parts;
+  else throw new Error("Unsupported delivery encryption version");
+  if (!iv || !tag || data === undefined)
+    throw new Error("Malformed delivery ciphertext");
   const cipher = createDecipheriv(
     "aes-256-gcm",
-    encryptionKey(),
+    encryptionKey(keyId),
     Buffer.from(iv, "base64"),
   );
+  if (version === "v2") cipher.setAAD(deliveryAad(deliveryId));
   cipher.setAuthTag(Buffer.from(tag, "base64"));
   return Buffer.concat([
     cipher.update(Buffer.from(data, "base64")),

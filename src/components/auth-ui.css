@@ -1,0 +1,140 @@
+/* Sign-in, sign-up and account forms: fields, password toggle, tabs. */
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.auth-field-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 0.875rem;
+  color: #d7dadd;
+}
+.auth-field-head > label {
+  display: inline;
+}
+.auth-req {
+  color: var(--danger);
+}
+.auth-hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.auth-field-error {
+  color: var(--danger);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.auth-field input[aria-invalid="true"] {
+  border-color: #8a4249;
+}
+.password-input {
+  position: relative;
+}
+.password-input > input {
+  padding-right: 52px;
+}
+.portal-auth .password-toggle,
+.password-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 48px;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #aeb4b9;
+  border-radius: 7px;
+}
+.password-toggle:hover {
+  color: var(--accent);
+}
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #111417;
+  border: 1px solid #2f3338;
+  border-radius: 10px;
+}
+.portal-auth .auth-tabs button {
+  border: 0;
+  background: transparent;
+  color: #b9bec3;
+  border-radius: 7px;
+  font-weight: 600;
+}
+.portal-auth .auth-tabs button[aria-selected="true"] {
+  background: var(--accent);
+  color: #10130a;
+}
+.auth-link {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: left;
+}
+.auth-checkbox {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+}
+.auth-checkbox input {
+  margin-top: 3px;
+}
+.auth-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.auth-message:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.auth-banner {
+  border: 1px solid rgba(198, 243, 107, 0.35);
+  background: rgba(198, 243, 107, 0.07);
+  border-radius: 9px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.portal-auth h1:focus,
+.portal-auth h2:focus,
+.auth-focus-target:focus {
+  outline: none;
+}
+/* Header: show "Sign in" next to the icon when logged out. */
+.site-header .portal-account-link.has-label {
+  width: auto;
+  min-width: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.portal-account-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 339px) {
+  .portal-account-label {
+    display: none;
+  }
+}

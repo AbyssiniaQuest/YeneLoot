@@ -29,6 +29,7 @@ import {
   applyVerifiedPrices,
   refreshCachedGamePrice,
   existingCheckout,
+  priceDropNeedsReview,
 } from "../src/server/catalog-prices";
 describe("provider price verification", () => {
   beforeEach(() => {
@@ -94,5 +95,72 @@ describe("provider price verification", () => {
     const s = fixture.state!;
     expect(await existingCheckout(s.orders[0].idempotencyKey)).toBe(true);
     expect(fixture.getGame).not.toHaveBeenCalled();
+  });
+});
+
+describe("upstream price drop guard", () => {
+  const drop = { originalUsdPrice: 10, saleUsdPrice: null, discountStartsAt: null, discountEndsAt: null };
+  beforeEach(() => {
+    fixture.state = createSeed();
+    fixture.getGame.mockReset();
+  });
+  it("holds back a drop of more than 60 percent, keeps the old price and raises one alert", async () => {
+    const game = fixture.state!.games[0],
+      before = { o: game.originalUsdPrice, s: game.saleUsdPrice };
+    game.manualEtbPrice = null;
+    fixture.getGame.mockResolvedValue({ ...game, ...drop });
+    const alerts = fixture.state!.priceChanges.length;
+    // The order continues at the previous price: no "price changed" error.
+    await expect(verifyCheckoutPrices([game.id])).resolves.toHaveLength(1);
+    expect(game.originalUsdPrice).toBe(before.o);
+    expect(game.saleUsdPrice).toBe(before.s);
+    expect(fixture.state!.priceChanges).toHaveLength(alerts + 1);
+    const alert = fixture.state!.priceChanges.at(-1)!;
+    expect(alert.reviewStatus).toBe("UNREVIEWED");
+    expect(alert.newOriginalUsd).toBe(10);
+    // Same upstream price again: no duplicate alert.
+    await verifyCheckoutPrices([game.id]);
+    expect(fixture.state!.priceChanges).toHaveLength(alerts + 1);
+  });
+  it("applies a moderate drop as before", async () => {
+    const game = fixture.state!.games[0];
+    game.manualEtbPrice = null;
+    fixture.getGame.mockResolvedValue({ ...game, originalUsdPrice: 20, saleUsdPrice: null });
+    await expect(verifyCheckoutPrices([game.id])).rejects.toThrow(/price changed/);
+    expect(game.originalUsdPrice).toBe(20);
+  });
+  it("applies the live price when there is no previous verified price", () => {
+    const game = fixture.state!.games[0];
+    game.lastSyncedAt = null as never;
+    game.lastPriceCheckedAt = null as never;
+    expect(priceDropNeedsReview(game, drop, fixture.state!)).toBe(false);
+  });
+  it("accepts exactly the price staff already dismissed", () => {
+    const s = fixture.state!,
+      game = s.games[0];
+    expect(priceDropNeedsReview(game, drop, s)).toBe(true);
+    s.priceChanges.push({
+      id: "pc-1",
+      gameId: game.id,
+      oldOriginalUsd: game.originalUsdPrice,
+      newOriginalUsd: 10,
+      oldSaleUsd: game.saleUsdPrice,
+      newSaleUsd: null,
+      detectedAt: new Date().toISOString(),
+      reviewStatus: "DISMISSED",
+      reviewedBy: "admin",
+      reviewedAt: new Date().toISOString(),
+    });
+    expect(priceDropNeedsReview(game, drop, s)).toBe(false);
+    // a different (even lower) price is held again
+    expect(priceDropNeedsReview(game, { ...drop, originalUsdPrice: 5 }, s)).toBe(true);
+  });
+  it("honours a custom review percentage", () => {
+    const s = fixture.state!,
+      game = s.games[0];
+    s.settings.priceDropReviewPercent = 90;
+    expect(priceDropNeedsReview(game, drop, s)).toBe(false);
+    s.settings.priceDropReviewPercent = 30;
+    expect(priceDropNeedsReview(game, { ...drop, originalUsdPrice: 15 }, s)).toBe(true);
   });
 });

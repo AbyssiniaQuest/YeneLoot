@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   displayNameFor,
+  generateUsernameForEmail,
+  isGeneratedLoginEmail,
   pickUsername,
+  safeNext,
   sanitizeUsernameBase,
   usernameBase,
 } from "@/lib/customer-identity";
@@ -43,5 +46,44 @@ describe("customer identity helpers", () => {
     expect(displayNameFor("Aby Quest", "abyquest01@gmail.com")).toBe("Aby Quest");
     expect(displayNameFor("", "abyquest01@gmail.com")).toBe("abyquest01");
     expect(displayNameFor(undefined, "")).toBe("");
+  });
+  it("generates a unique username from an email with a numeric suffix", () => {
+    const taken = new Set<string>();
+    const random = (lo: number, hi: number) => lo + Math.floor(Math.random() * (hi - lo));
+    const names = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const name = generateUsernameForEmail("Aby.Quest+shop@gmail.com", (n) => taken.has(n), random);
+      expect(name).toMatch(valid);
+      expect(names.has(name)).toBe(false);
+      names.add(name);
+      taken.add(name);
+    }
+    expect([...names][0]).toBe("aby_quest");
+    expect([...names].slice(1).every((n) => /^aby_quest_\d{2,}$/.test(n))).toBe(true);
+  });
+  it("falls back to the full name, then a default, for odd emails", () => {
+    expect(generateUsernameForEmail("1@x.com", () => false, fixed(10), "Yosef Girma")).toBe("yosef_girma");
+    expect(generateUsernameForEmail("", () => false, fixed(10))).toBe("player");
+  });
+  it("recognises the generated login domain", () => {
+    expect(isGeneratedLoginEmail("abc@accounts.yeneloot.invalid")).toBe(true);
+    expect(isGeneratedLoginEmail("ABC@Accounts.Yeneloot.Invalid")).toBe(true);
+    expect(isGeneratedLoginEmail("abc@gmail.com")).toBe(false);
+    expect(isGeneratedLoginEmail(null)).toBe(false);
+  });
+});
+
+describe("safeNext", () => {
+  it("allows only in-app destinations", () => {
+    expect(safeNext("/account/orders/abc/payment")).toBe("/account/orders/abc/payment");
+    expect(safeNext("/account?x=1")).toBe("/account?x=1");
+    expect(safeNext("/order/abc")).toBe("/order/abc");
+    expect(safeNext("/request/abc")).toBe("/request/abc");
+    expect(safeNext("/fortnite/vbucks/package-1")).toBe("/fortnite/vbucks/package-1");
+    expect(safeNext("/account/security?recovery=1")).toBe("/account/security?recovery=1");
+  });
+  it("falls back to /account for anything else", () => {
+    for (const value of [undefined, null, "", "https://evil.example", "//evil.example", "/admin", "/accountant", "/account\\evil", "/account/x\r\nSet-Cookie: a=b", "javascript:alert(1)"])
+      expect(safeNext(value as string | null | undefined)).toBe("/account");
   });
 });

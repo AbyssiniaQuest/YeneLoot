@@ -8,6 +8,11 @@ import { paymentView } from "@/server/portal-view";
 import { processVerification } from "@/server/payment-provider";
 import { apiError, readJson } from "@/server/http";
 import { liveGiftFacts } from "@/server/gift-facts";
+import { clientIp } from "@/server/client-ip";
+// One wording for every rejected reference, so the answer never tells a
+// customer whether some other order already holds it.
+const REFERENCE_REJECTED =
+  "This transaction reference could not be accepted. Check it carefully, or contact support if you believe it is correct.";
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -74,23 +79,29 @@ export async function POST(
     const order = ownOrder(state, id, p.id);
     const limit = state.settings.paymentSubmissionLimit || 5;
 
-    // Immediate duplicate reference rejection before calling Verify.ET
+    if (order.paymentSession?.verificationProvider === "VERIFY_ET") {
+      const ip = clientIp(request);
+      // "local" means no proxy headers at all (local demo): nothing to count.
+      if (ip !== "local") await consumeRateLimit(`verify-ip:${createHash("sha256").update(ip).digest("hex")}`, 30, 900000);
+    }
+    await consumeRateLimit(`verify:${p.id}:${id}`, limit, 900000);
+    // Across all of this customer's orders, so probing is not multiplied by
+    // opening more orders.
+    await consumeRateLimit(`verify-customer:${p.id}`, Math.max(limit * 4, 20), 900000);
+
+    // Immediate duplicate reference rejection before calling Verify.ET. This
+    // runs only AFTER the rate limits above are spent, and says nothing about
+    // whether another order owns the reference.
     const normalized = normalizeReference(input.reference);
     const existing = state.paymentVerifications.find(
       (v) => v.transactionReference === normalized,
     );
     if (existing && (!existing.orderIds.includes(id) || existing.customerId !== p.id)) {
       return Response.json(
-        { error: "This transaction reference has already been used for another order." },
+        { error: REFERENCE_REJECTED },
         { status: 400 },
       );
     }
-
-    if (order.paymentSession?.verificationProvider === "VERIFY_ET") {
-      const ip = request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-      if (ip) await consumeRateLimit(`verify-ip:${createHash("sha256").update(ip).digest("hex")}`, 30, 900000);
-    }
-    await consumeRateLimit(`verify:${p.id}:${id}`, limit, 900000);
     const v = await mutateState((s) => {
       const ord = ownOrder(s, id, p.id);
       if (!ord.paymentSession || ord.paymentSession.methodId !== input.paymentMethodId) {
@@ -108,7 +119,7 @@ export async function POST(
   } catch (error) {
     if (error instanceof Error && error.message.includes("DUPLICATE_REFERENCE")) {
       return Response.json(
-        { error: "This transaction reference has already been used for another order." },
+        { error: REFERENCE_REJECTED },
         { status: 400 },
       );
     }

@@ -1,359 +1,105 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "./ui/button";
+import { PasswordField, TextField } from "./password-field";
+import { PortalError, portalPost } from "@/lib/client-fetch";
+import {
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_RULE_TEXT,
+} from "@/lib/customer-password";
 import type { CustomerProfile } from "@/lib/portal-types";
-export class PortalError extends Error {
-  readonly code?: string;
-  constructor(message: string, code?: string) {
-    super(message);
-    this.code = code;
-  }
+import "./auth-ui.css";
+
+// Shared by chat, payment and admin components.
+export { PortalError, portalPost };
+
+/** Moves keyboard and screen-reader attention to a new message. */
+function useAnnounce() {
+  const ref = useRef<HTMLParagraphElement>(null);
+  return {
+    ref,
+    announce() {
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.scrollIntoView({ block: "nearest" });
+        el.focus({ preventScroll: true });
+      });
+    },
+  };
 }
-export async function portalPost(url: string, body: unknown) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json();
-  if (!response.ok)
-    throw new PortalError(data.error || "Please try again", data.code);
-  return data;
-}
-type AuthMode = "login" | "signup" | "recover" | "verify";
-const RESEND_COOLDOWN_SECONDS = 60;
-export function AccountAuth({
-  next,
-  google,
-  emailRequired,
+
+type Feedback = { kind: "error" | "success"; text: string } | null;
+
+function FeedbackMessage({
+  feedback,
+  messageRef,
 }: {
-  next: string;
-  google: boolean;
-  emailRequired: boolean;
+  feedback: Feedback;
+  messageRef: React.RefObject<HTMLParagraphElement | null>;
 }) {
-  const router = useRouter();
-  const isOrderRedirect = next.includes("/orders/") || next.includes("/payment");
-  const [mode, setMode] = useState<AuthMode>(
-      isOrderRedirect ? "signup" : "login",
-    ),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [message, setMessage] = useState(""),
-    // Email or username awaiting verification; used by "Resend".
-    [pending, setPending] = useState(""),
-    [unverified, setUnverified] = useState(false),
-    [cooldown, setCooldown] = useState(0);
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
-  function switchMode(value: AuthMode) {
-    setMode(value);
-    setError("");
-    setMessage("");
-    setUnverified(false);
-  }
-  async function resend() {
-    if (!pending || cooldown > 0) return;
-    setBusy(true);
-    setError("");
-    try {
-      const result = await portalPost("/api/customer/auth", {
-        action: "resend",
-        identifier: pending,
-      });
-      setMessage(result.message);
-      setCooldown(RESEND_COOLDOWN_SECONDS);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Please try again");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function submit(action: string, fields: Record<string, string> = {}) {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    setUnverified(false);
-    try {
-      const result = await portalPost("/api/customer/auth", {
-        action,
-        next,
-        ...fields,
-      });
-      if (result.url) window.location.assign(result.url);
-      else if (result.needsConfirmation) {
-        setPending(fields.email || fields.username || "");
-        setMode("verify");
-      } else if (result.message) setMessage(result.message);
-      else {
-        router.push(result.next);
-        router.refresh();
-      }
-    } catch (e) {
-      if (e instanceof PortalError && e.code === "email_not_verified") {
-        setPending(fields.identifier || "");
-        setUnverified(true);
-      }
-      setError(e instanceof Error ? e.message : "Sign-in failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-  const resendLabel =
-    cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend verification email";
-  if (mode === "verify")
-    return (
-      <section className="portal-auth panel" aria-live="polite">
-        <span className="eyebrow">VERIFY YOUR EMAIL</span>
-        <h1>Check your inbox.</h1>
-        <p>
-          We sent a verification link to <strong>{pending}</strong>. Please
-          verify your email to activate your account.
-        </p>
-        {isOrderRedirect && (
-          <p className="notice">
-            Your order is saved on this browser. Open the link here to continue
-            straight to payment.
-          </p>
-        )}
-        <small>
-          The link expires after a while. Can&apos;t find it? Check your spam
-          or promotions folder.
-        </small>
-        <Button
-          variant="outline"
-          loading={busy} disabled={busy || cooldown > 0}
-          onClick={() => void resend()}
-        >
-          {busy ? "Sending…" : resendLabel}
-        </Button>
-        {error && (
-          <p role="alert" className="error-notice">
-            {error}
-          </p>
-        )}
-        {message && (
-          <p role="status" className="notice">
-            {message}
-          </p>
-        )}
-        <div className="portal-actions">
-          <button type="button" onClick={() => switchMode("login")}>
-            Already verified? Sign in
-          </button>
-        </div>
-      </section>
-    );
-  const googleButton = google && mode !== "recover" && (
-    <>
-      <div className="portal-auth-divider" aria-hidden="true">
-        <span>or</span>
-      </div>
-      <Button
-        type="button"
-        variant="outline"
-        className="portal-google"
-        loading={busy} disabled={busy}
-        onClick={() => void submit("google")}
-      >
-        Continue with Google
-      </Button>
-    </>
-  );
-  return (
-    <section className="portal-auth panel">
-      {isOrderRedirect && (
-        <div
-          className="notice"
-          style={{
-            borderColor: "rgba(34, 197, 94, 0.4)",
-            background: "rgba(34, 197, 94, 0.08)",
-            marginBottom: "1.25rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "4px",
-          }}
-        >
-          <strong style={{ color: "#4ade80" }}>Your order is reserved!</strong>
-          <span style={{ color: "#d4d6d8", fontSize: "0.88rem" }}>
-            Create a quick store account (or sign in below) to view payment
-            instructions and open your live order chat.
-          </span>
-        </div>
-      )}
-      <span className="eyebrow">YOUR YENELOOT ACCOUNT</span>
-      <h1>
-        {isOrderRedirect
-          ? mode === "signup"
-            ? "Complete your order access"
-            : "Sign in to access your order"
-          : mode === "signup"
-            ? "Keep every order in one place."
-            : mode === "recover"
-              ? "Recover your account"
-              : "Welcome back."}
-      </h1>
-      <p>
-        Track payments, talk to our team, and find your deliveries whenever you
-        need them.
-      </p>
-      <form
-        key={mode}
-        className="form-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit(
-            mode,
-            Object.fromEntries(new FormData(e.currentTarget)) as Record<
-              string,
-              string
-            >,
-          );
-        }}
-      >
-        {mode === "signup" ? (
-          <>
-            <label>
-              Username
-              <input
-                name="username"
-                autoComplete="username"
-                required
-                minLength={3}
-                maxLength={24}
-                pattern="[a-zA-Z][a-zA-Z0-9_]{2,23}"
-                title="3–24 letters, numbers or underscores, starting with a letter"
-              />
-            </label>
-            <small>
-              Your store login, separate from your Epic or PlayStation username.
-            </small>
-            <label>
-              {emailRequired ? "Email" : "Email (recommended)"}
-              <input
-                name="email"
-                type="email"
-                autoComplete="email"
-                maxLength={254}
-                required={emailRequired}
-              />
-            </label>
-            <small>
-              We&apos;ll send a link to verify it. A verified email lets you
-              sign in with it and recover your account.
-            </small>
-          </>
-        ) : (
-          <label>
-            Username or Email
-            <input
-              name="identifier"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              required
-              maxLength={254}
-            />
-          </label>
-        )}
-        {mode !== "recover" && (
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              autoComplete={
-                mode === "signup" ? "new-password" : "current-password"
-              }
-              minLength={mode === "signup" ? 12 : 1}
-              maxLength={128}
-              required
-            />
-          </label>
-        )}
-        {mode === "signup" && <small>Use at least 12 characters.</small>}
-        <Button type="submit" loading={busy} disabled={busy}>
-          {busy
-            ? "Please wait…"
-            : mode === "signup"
-              ? isOrderRedirect
-                ? "Create account & proceed to payment"
-                : "Create account & continue"
-              : mode === "recover"
-                ? "Send recovery link"
-                : isOrderRedirect
-                  ? "Sign in & proceed to payment"
-                  : "Sign in & continue"}
-        </Button>
-      </form>
-      {googleButton}
-      {error && (
-        <div role="alert" className="error-notice">
-          <p>{error}</p>
-          {unverified && pending && (
-            <Button
-              type="button"
-              variant="outline"
-              loading={busy} disabled={busy || cooldown > 0}
-              onClick={() => void resend()}
-            >
-              {resendLabel}
-            </Button>
-          )}
-        </div>
-      )}
-      {message && (
-        <p role="status" className="notice">
-          {message}
-        </p>
-      )}
-      <div className="portal-actions">
-        <button
-          type="button"
-          onClick={() => switchMode(mode === "signup" ? "login" : "signup")}
-        >
-          {mode === "signup"
-            ? "Already have an account? Sign in"
-            : isOrderRedirect
-              ? "New customer? Create account"
-              : "Create an account"}
-        </button>
-        <button
-          type="button"
-          onClick={() => switchMode(mode === "recover" ? "login" : "recover")}
-        >
-          {mode === "recover" ? "Back to sign in" : "Forgot password?"}
-        </button>
-      </div>
-    </section>
+  if (!feedback) return null;
+  return feedback.kind === "error" ? (
+    <p
+      ref={messageRef}
+      tabIndex={-1}
+      role="alert"
+      className="error-notice auth-message"
+    >
+      {feedback.text}
+    </p>
+  ) : (
+    <p
+      ref={messageRef}
+      tabIndex={-1}
+      role="status"
+      className="notice auth-message"
+    >
+      {feedback.text}
+    </p>
   );
 }
+
 export function CustomerLogout() {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
   return (
-    <Button
-      variant="outline"
-      loading={busy} disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await portalPost("/api/customer/auth", { action: "logout" });
-          router.push("/");
-          router.refresh();
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      Sign out
-    </Button>
+    <>
+      <Button
+        variant="outline"
+        loading={busy}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            await portalPost("/api/customer/auth", { action: "logout" });
+            router.push("/");
+            router.refresh();
+          } catch (e) {
+            setError(
+              e instanceof Error
+                ? e.message
+                : "Could not sign out. Please try again.",
+            );
+            setBusy(false);
+          }
+        }}
+      >
+        Sign out
+      </Button>
+      {error && (
+        <span role="alert" className="field-error">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
+
 export function ProfileForm({
   profile,
   platforms,
@@ -367,15 +113,19 @@ export function ProfileForm({
   next?: string;
 }) {
   const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [feedback, setFeedback] = useState<Feedback>(null),
+    [usernameError, setUsernameError] = useState("");
+  const { ref, announce } = useAnnounce();
   const router = useRouter();
   return (
     <form
       className="panel form-stack"
+      method="post"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        setMessage("");
+        setFeedback(null);
+        setUsernameError("");
         const f = new FormData(e.currentTarget);
         try {
           await portalPost("/api/customer/profile", {
@@ -390,29 +140,42 @@ export function ProfileForm({
               }))
               .filter((a) => a.username),
           });
-          setMessage(
-            "Profile saved. Existing orders keep the account details you confirmed at checkout.",
-          );
+          setFeedback({
+            kind: "success",
+            text: "Profile saved. Existing orders keep the account details you confirmed at checkout.",
+          });
+          announce();
           if (next) router.push(next);
           router.refresh();
         } catch (e) {
-          setMessage(e instanceof Error ? e.message : "Could not save");
+          const message = e instanceof Error ? e.message : "Could not save";
+          if (e instanceof PortalError && e.field === "username") {
+            setUsernameError(message);
+            document.getElementById("profile-username")?.focus();
+          } else {
+            setFeedback({ kind: "error", text: message });
+            announce();
+          }
         } finally {
           setBusy(false);
         }
       }}
     >
       <h2>Your profile</h2>
-      <label>
-        YeneLoot username
-        <input
-          name="username"
-          defaultValue={profile.username}
-          required
-          minLength={3}
-          maxLength={24}
-        />
-      </label>
+      <TextField
+        id="profile-username"
+        name="username"
+        label="YeneLoot username"
+        defaultValue={profile.username}
+        required
+        minLength={3}
+        maxLength={24}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        hint="3–24 letters, numbers or underscores. We picked one for you when you signed up; change it any time."
+        error={usernameError}
+      />
       <label>
         Display name
         <input
@@ -436,6 +199,9 @@ export function ProfileForm({
           name="telegramUsername"
           defaultValue={profile.telegramUsername}
           maxLength={33}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
         />
       </label>
       <h3>Saved gaming accounts</h3>
@@ -459,67 +225,310 @@ export function ProfileForm({
       <Button type="submit" loading={busy} disabled={busy}>
         {busy ? "Saving…" : "Save profile"}
       </Button>
-      {message && <p role="status">{message}</p>}
+      <FeedbackMessage feedback={feedback} messageRef={ref} />
     </form>
   );
 }
-export function SecurityForm() {
+
+export type RecoveryState = "active" | "expired" | "none";
+
+/** Everything on the Security page: password, email, and devices. */
+export function SecuritySettings({
+  recovery,
+  email,
+  pendingEmail,
+  emailJustVerified,
+}: {
+  recovery: RecoveryState;
+  email: string;
+  pendingEmail: string;
+  emailJustVerified: boolean;
+}) {
+  return (
+    <div className="form-stack">
+      {recovery === "active" && (
+        <div className="auth-banner" role="status">
+          <strong>Choose a new password</strong>
+          <span>
+            Your reset link worked. Enter a new password below; you don&apos;t
+            need your old one. This works for the next 30 minutes.
+          </span>
+        </div>
+      )}
+      {recovery === "expired" && (
+        <p className="error-notice" role="alert">
+          That reset link is no longer active. Sign out and use Forgot password
+          to get a new one, or enter your current password below.
+        </p>
+      )}
+      {emailJustVerified && email && (
+        <p className="notice" role="status">
+          Your email is verified. You can now sign in with {email} and reset
+          your password by email.
+        </p>
+      )}
+      <SecurityForm recoveryActive={recovery === "active"} />
+      <AccountEmailSection email={email} pendingEmail={pendingEmail} />
+      <DevicesSection />
+    </div>
+  );
+}
+
+export function SecurityForm({
+  recoveryActive = false,
+}: {
+  recoveryActive?: boolean;
+}) {
+  const router = useRouter();
   const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [feedback, setFeedback] = useState<Feedback>(null),
+    [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const { ref, announce } = useAnnounce();
+  const idFor: Record<string, string> = {
+    currentPassword: "security-current-password",
+    password: "security-new-password",
+  };
   return (
     <form
       className="panel form-stack"
-      onSubmit={async (e) => {
+      method="post"
+      onSubmit={async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         const form = e.currentTarget,
           f = new FormData(form);
         setBusy(true);
+        setFeedback(null);
+        setFieldErrors({});
         try {
           await portalPost("/api/customer/auth", {
             action: "password",
-            currentPassword: f.get("currentPassword"),
+            currentPassword: f.get("currentPassword") ?? "",
             password: f.get("password"),
           });
           form.reset();
-          setMessage("Password updated. Other sessions have been signed out.");
+          setFeedback({
+            kind: "success",
+            text: "Password updated. Other sessions have been signed out.",
+          });
+          announce();
+          if (recoveryActive) {
+            router.replace("/account/security");
+            router.refresh();
+          }
         } catch (e) {
-          setMessage(e instanceof Error ? e.message : "Could not update");
+          const message = e instanceof Error ? e.message : "Could not update";
+          const field = e instanceof PortalError ? e.field : undefined;
+          if (field && idFor[field]) {
+            setFieldErrors({ [field]: message });
+            document.getElementById(idFor[field])?.focus();
+          } else {
+            setFeedback({ kind: "error", text: message });
+            announce();
+          }
         } finally {
           setBusy(false);
         }
       }}
     >
       <h2>Change password</h2>
-      <label>
-        Current password
-        <input
+      {!recoveryActive && (
+        <PasswordField
+          id="security-current-password"
           name="currentPassword"
-          type="password"
+          label="Current password"
+          noun="current password"
           autoComplete="current-password"
-        />
-      </label>
-      <small>
-        After using an email recovery link, you can leave the current password
-        blank.
-      </small>
-      <label>
-        New password
-        <input
-          name="password"
-          type="password"
-          minLength={12}
+          enterKeyHint="next"
           maxLength={128}
-          autoComplete="new-password"
           required
+          error={fieldErrors.currentPassword}
         />
-      </label>
+      )}
+      <PasswordField
+        id="security-new-password"
+        name="password"
+        label="New password"
+        noun="new password"
+        hint={PASSWORD_RULE_TEXT}
+        autoComplete="new-password"
+        enterKeyHint="go"
+        minLength={MIN_PASSWORD_LENGTH}
+        maxLength={128}
+        required
+        error={fieldErrors.password}
+      />
       <Button type="submit" loading={busy} disabled={busy}>
         Update password
       </Button>
-      {message && <p role="status">{message}</p>}
+      <FeedbackMessage feedback={feedback} messageRef={ref} />
     </form>
   );
 }
+
+function AccountEmailSection({
+  email,
+  pendingEmail,
+}: {
+  email: string;
+  pendingEmail: string;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false),
+    [feedback, setFeedback] = useState<Feedback>(null),
+    [emailError, setEmailError] = useState(""),
+    [value, setValue] = useState(""),
+    [pending, setPending] = useState(pendingEmail);
+  const { ref, announce } = useAnnounce();
+  async function run(action: "add-email" | "resend-email") {
+    setBusy(true);
+    setFeedback(null);
+    setEmailError("");
+    try {
+      const result = await portalPost("/api/customer/auth", {
+        action,
+        email: value,
+      });
+      if (action === "add-email" && !result.verified)
+        setPending(value.trim().toLowerCase());
+      setFeedback({ kind: "success", text: String(result.message) });
+      announce();
+      if (result.verified) router.refresh();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not send";
+      if (e instanceof PortalError && e.field === "email") {
+        setEmailError(message);
+        document.getElementById("security-email")?.focus();
+      } else {
+        setFeedback({ kind: "error", text: message });
+        announce();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section
+      className="panel form-stack"
+      aria-labelledby="security-email-heading"
+    >
+      <h2 id="security-email-heading">Add or verify email</h2>
+      {email ? (
+        <p>
+          Your email is <strong>{email}</strong>. You can sign in with it and
+          use it to reset your password.
+        </p>
+      ) : (
+        <p>
+          Without an email you can&apos;t reset your password. Add one and
+          we&apos;ll send a verification link. Your username and password keep
+          working until you verify it.
+        </p>
+      )}
+      {!email && pending && (
+        <p>
+          Waiting for you to verify <strong>{pending}</strong>. Open the link
+          we sent, or send it again.
+        </p>
+      )}
+      {!email && pending && (
+        <Button
+          type="button"
+          variant="outline"
+          loading={busy}
+          disabled={busy}
+          onClick={() => void run("resend-email")}
+        >
+          Resend verification email
+        </Button>
+      )}
+      {!email && (
+        <form
+          className="form-stack"
+          method="post"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("add-email");
+          }}
+        >
+          <TextField
+            id="security-email"
+            name="email"
+            label={pending ? "Use a different email" : "Email address"}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            maxLength={254}
+            required
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setEmailError("");
+            }}
+            error={emailError}
+          />
+          <Button type="submit" loading={busy} disabled={busy}>
+            {pending ? "Send link to this email" : "Add email"}
+          </Button>
+        </form>
+      )}
+      <FeedbackMessage feedback={feedback} messageRef={ref} />
+    </section>
+  );
+}
+
+function DevicesSection() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <section
+      className="panel form-stack"
+      aria-labelledby="security-devices-heading"
+    >
+      <h2 id="security-devices-heading">Signed-in devices</h2>
+      <p>
+        &ldquo;Sign out&rdquo; at the top only ends this device. Use this if you
+        lost a phone or used a shared computer.
+      </p>
+      <Button
+        variant="outline"
+        loading={busy}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            await portalPost("/api/customer/auth", {
+              action: "logout",
+              all: true,
+            });
+            router.push("/account/login");
+            router.refresh();
+          } catch (e) {
+            setError(
+              e instanceof Error
+                ? e.message
+                : "Could not sign out. Please try again.",
+            );
+            setBusy(false);
+          }
+        }}
+      >
+        Sign out of all devices
+      </Button>
+      {error && (
+        <p role="alert" className="error-notice">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function SupportForm() {
   const router = useRouter();
   const [busy, setBusy] = useState(false),
@@ -528,10 +537,12 @@ export function SupportForm() {
   return (
     <form
       className="panel form-stack"
+      method="post"
       onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         setBusy(true);
+        setError("");
         try {
           const data = await portalPost("/api/customer/support", {
             topic: f.get("topic"),
@@ -567,6 +578,7 @@ export function SupportForm() {
           name="body"
           maxLength={4000}
           required
+          aria-required="true"
           rows={5}
           placeholder="Include your order number if you have one."
         />
@@ -574,8 +586,14 @@ export function SupportForm() {
       <Button type="submit" loading={busy} disabled={busy}>
         {busy ? "Opening conversation…" : "Start support conversation"}
       </Button>
-      {error && <p role="alert">{error}</p>}
-      <Link prefetch={false} href="/account/chats">View existing conversations</Link>
+      {error && (
+        <p role="alert" className="error-notice">
+          {error}
+        </p>
+      )}
+      <Link prefetch={false} href="/account/chats">
+        View existing conversations
+      </Link>
     </form>
   );
 }

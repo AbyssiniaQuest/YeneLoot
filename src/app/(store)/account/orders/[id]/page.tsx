@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CustomerFriendship } from "@/components/friendship-flow";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { customerPage } from "@/server/portal-page";
 import { readOperationalState as readState } from "@/server/repository";
 import { conversationView } from "@/server/portal-view";
@@ -19,7 +19,7 @@ export default async function Order({
     c = s.conversations.find(
       (c) => c.orderId === id && c.customerId === customer.id,
     );
-  if (!order || !c) notFound();
+  if (!order || !c) redirect("/account/orders?notice=order-not-found");
   const identities = s.gamingIdentities.filter((i) => i.orderId === id),
     deliveryNotice = giftOrderNotice(s, order);
   const activeFriendships = s.friendshipRequests.filter(

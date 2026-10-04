@@ -4,7 +4,12 @@ import {
   getEpicBotCredentials,
   exchangeAuthCodeForDeviceAuth,
   EPIC_AUTH_CLIENTS,
+  revokeEpicDeviceAuth,
 } from "../src/server/epic/auth-client";
+import {
+  encryptCredential,
+  isEncryptedCredential,
+} from "../src/server/epic/credential-vault";
 import {
   checkCustomerFriendship,
   toPublicFriendshipCheck,
@@ -881,5 +886,81 @@ describe("Epic Account Metrics & Friend List Synchronization", () => {
     expect(result.friendsCount).toBe(2); // 1 existing + 1 accepted
     expect(result.acceptedCount).toBe(1);
     expect(result.syncedAt).toBeDefined();
+  });
+});
+
+describe("Epic bot credentials at rest", () => {
+  const saved = { ...process.env };
+  beforeEach(() => {
+    delete process.env.EPIC_BOT_ACCOUNT_ID;
+    delete process.env.EPIC_BOT_DEVICE_ID;
+    delete process.env.EPIC_BOT_SECRET;
+  });
+  afterEach(() => {
+    process.env = { ...saved };
+    vi.unstubAllGlobals();
+  });
+  const account = (over: Record<string, unknown>) => ({
+    isPrimary: true,
+    isEnabled: true,
+    isActive: true,
+    epicAccountId: "enc-bot-id",
+    accountReference: "enc-bot-id",
+    displayName: "Enc Bot",
+    ...over,
+  });
+
+  it("decrypts sealed credentials only when the auth client needs them", () => {
+    const deviceId = encryptCredential("sealed-device", "deviceId"),
+      secret = encryptCredential("sealed-secret", "secret");
+    expect(isEncryptedCredential(deviceId)).toBe(true);
+    expect(deviceId).not.toContain("sealed-device");
+    const creds = getEpicBotCredentials({
+      sellerAccounts: [account({ deviceId, secret })],
+    });
+    expect(creds.isConfigured).toBe(true);
+    expect(creds.deviceId).toBe("sealed-device");
+    expect(creds.secret).toBe("sealed-secret");
+  });
+
+  it("still reads legacy plaintext rows that have not been backfilled yet", () => {
+    const creds = getEpicBotCredentials({
+      sellerAccounts: [account({ deviceId: "legacy-device", secret: "legacy-secret" })],
+    });
+    expect(creds.deviceId).toBe("legacy-device");
+    expect(creds.secret).toBe("legacy-secret");
+  });
+
+  it("skips an account whose ciphertext cannot be opened and uses the next one", () => {
+    const good = account({
+      isPrimary: false,
+      epicAccountId: "good-id",
+      accountReference: "good-id",
+      deviceId: encryptCredential("good-device", "deviceId"),
+      secret: encryptCredential("good-secret", "secret"),
+    });
+    const bad = account({
+      deviceId: "enc:v1:AAAA:AAAA:AAAA",
+      secret: "enc:v1:AAAA:AAAA:AAAA",
+    });
+    const creds = getEpicBotCredentials({ sellerAccounts: [bad, good] });
+    expect(creds.deviceId).toBe("good-device");
+  });
+
+  it("revokes a device auth on Epic with a DELETE and never throws", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(revokeEpicDeviceAuth("acc 1", "dev1", "tok")).resolves.toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain("/account/api/public/account/acc%201/deviceAuth/dev1");
+    expect(init.method).toBe("DELETE");
+    expect(init.headers.Authorization).toBe("Bearer tok");
+    fetchMock.mockResolvedValue(new Response("gone", { status: 404 }));
+    await expect(revokeEpicDeviceAuth("a", "d", "t")).resolves.toBe(true);
+    fetchMock.mockResolvedValue(new Response("boom", { status: 500 }));
+    await expect(revokeEpicDeviceAuth("a", "d", "t")).resolves.toBe(false);
+    fetchMock.mockRejectedValue(new Error("network"));
+    await expect(revokeEpicDeviceAuth("a", "d", "t")).resolves.toBe(false);
+    await expect(revokeEpicDeviceAuth("", "d", "t")).resolves.toBe(false);
   });
 });

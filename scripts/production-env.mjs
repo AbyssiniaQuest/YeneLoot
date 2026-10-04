@@ -7,6 +7,7 @@ export function validateProductionEnv(env) {
     "SUPABASE_SERVICE_ROLE_KEY",
     "SESSION_SECRET",
     "DELIVERY_ENCRYPTION_KEY",
+    "EPIC_CREDENTIAL_KEY",
     "PAYMENT_WORKER_SECRET",
   ])
     if (!env[name]?.trim()) errors.push(`${name} is required`);
@@ -38,6 +39,46 @@ export function validateProductionEnv(env) {
     errors.push(
       "DELIVERY_ENCRYPTION_KEY must encode exactly 32 random bytes in base64",
     );
+  // Epic bot credentials are encrypted with this key: 32 bytes, base64 or hex.
+  if (env.EPIC_CREDENTIAL_KEY) {
+    const key = env.EPIC_CREDENTIAL_KEY.trim();
+    const bytes = /^[0-9a-fA-F]{64}$/.test(key)
+      ? 32
+      : Buffer.from(key, "base64").length;
+    if (bytes !== 32)
+      errors.push(
+        "EPIC_CREDENTIAL_KEY must encode exactly 32 random bytes in base64 (or 64 hex characters)",
+      );
+    if (
+      env.DELIVERY_ENCRYPTION_KEY &&
+      key === env.DELIVERY_ENCRYPTION_KEY.trim()
+    )
+      errors.push(
+        "EPIC_CREDENTIAL_KEY must differ from DELIVERY_ENCRYPTION_KEY",
+      );
+  }
+  // The anon key ships to every browser; it must never be a privileged key.
+  const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (anon) {
+    let privileged =
+      anon.startsWith("sb_secret_") ||
+      (env.SUPABASE_SERVICE_ROLE_KEY &&
+        anon === env.SUPABASE_SERVICE_ROLE_KEY.trim());
+    const parts = anon.split(".");
+    if (parts.length === 3)
+      try {
+        const claims = JSON.parse(
+          Buffer.from(parts[1], "base64url").toString("utf8"),
+        );
+        if (claims?.role === "service_role") privileged = true;
+      } catch {
+        /* not a decodable JWT: judged by prefix and equality only */
+      }
+    if (privileged)
+      errors.push(
+        "NEXT_PUBLIC_SUPABASE_ANON_KEY is a service-role/secret key; use the public anon or publishable key",
+      );
+  }
   if (!!env.PAYMENT_VERIFICATION_URL !== !!env.PAYMENT_VERIFICATION_API_KEY)
     errors.push(
       "Configure both payment adapter URL and API key, or neither for manual review",
@@ -45,4 +86,18 @@ export function validateProductionEnv(env) {
   if (env.EPIC_PROVIDER === "mock" || env.FORTNITE_PROVIDER === "mock")
     errors.push("Mock providers are for private tests only");
   return errors;
+}
+
+/**
+ * Problems that should be fixed but must not block a deploy (the site works
+ * without them until the feature is used).
+ */
+export function productionEnvWarnings(env) {
+  const warnings = [];
+  for (const name of ["VERIFY_ET_API_KEY", "VERIFY_ET_WEBHOOK_SECRET"])
+    if (!env[name]?.trim())
+      warnings.push(
+        `${name} is not set: a Verify.ET payment method cannot verify payments until it is`,
+      );
+  return warnings;
 }

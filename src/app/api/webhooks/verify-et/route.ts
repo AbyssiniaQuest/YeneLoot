@@ -2,6 +2,37 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { mutateState } from "@/server/repository";
 import { processVerification } from "@/server/payment-provider";
 
+const MAX_BODY_BYTES = 64 * 1024;
+
+// The declared size is checked first, and the stream is read in pieces and
+// abandoned the moment it passes the limit, so an oversized (or endless) body is
+// never held in memory. Returns null when the body is too large.
+async function readBoundedText(request: Request): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader(),
+    chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 export async function POST(request: Request) {
   const secret = process.env.VERIFY_ET_WEBHOOK_SECRET;
   if (!secret) return new Response(null, { status: 503 });
@@ -10,8 +41,9 @@ export async function POST(request: Request) {
   const sent = Date.parse(timestamp);
   if (!Number.isFinite(sent) || Math.abs(Date.now() - sent) > 5 * 60000)
     return new Response(null, { status: 401 });
-  const body = await request.text();
-  if (body.length > 20000) return new Response(null, { status: 413 });
+  const body = await readBoundedText(request);
+  if (body === null || body.length > 20000)
+    return new Response(null, { status: 413 });
   const expected = `sha256=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
   const given = Buffer.from(signature);
   const correct = Buffer.from(expected);
@@ -31,7 +63,8 @@ export async function POST(request: Request) {
     job.leaseToken = null;
     job.status = "QUEUED";
     return payment.id;
-  });
+    // Only payments and their jobs change: no games catalog needed.
+  }, { gameIds: [] });
   if (verificationId) await processVerification(verificationId);
   return new Response(null, { status: 204 });
 }

@@ -12,7 +12,7 @@ const bodySchema = z
 export async function POST(request: Request) {
   try {
     assertOrigin(request);
-    const admin = await requireAdmin("fortnite");
+    const admin = await requireAdmin("bots");
     const json = await readJson(request);
     const input = bodySchema.parse(json);
 

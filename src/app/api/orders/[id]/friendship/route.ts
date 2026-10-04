@@ -10,7 +10,14 @@ import {
   readOperationalState,
 } from "@/server/repository";
 import { tokenHash } from "@/lib/orders";
-import { recordFriendship, verifyFriendship } from "@/lib/epic-workflow";
+import {
+  activeFriendship,
+  confirmUnverifiedFriendship,
+  isUnverifiedFriendship,
+  recordFriendship,
+  recordUnverifiedFriendship,
+  verifyFriendship,
+} from "@/lib/epic-workflow";
 import { apiError, readJson } from "@/server/http";
 import { getEpicBotCredentials } from "@/server/epic/auth-client";
 import { checkCustomerFriendship } from "@/server/epic/friends-service";
@@ -49,6 +56,14 @@ export async function POST(
     const creds = getEpicBotCredentials(state);
     let verifiedSentAt = input.sentAt;
     let autoVerified = false;
+    // True only when Epic itself answered (ELIGIBLE or WAITING_PERIOD). When
+    // it could not be asked, the customer's time is never used as proof.
+    let epicAnswered = false;
+    // A friendship recorded earlier without Epic's confirmation may be
+    // re-checked live; nothing else may change a recorded request.
+    const recheck =
+      Boolean(activeFriendship(state, existingOrder)?.sentAt) &&
+      isUnverifiedFriendship(existingOrder);
 
     // Verify live with Epic Games bot if configured
     if (creds.isConfigured && existingOrder.epicUsername) {
@@ -86,6 +101,7 @@ export async function POST(
         );
       }
       if (check.status === "ELIGIBLE" || check.status === "WAITING_PERIOD") {
+        epicAnswered = true;
         autoVerified = check.status === "ELIGIBLE";
         // Epic's own friendship age replaces whatever time the customer typed,
         // including 0h for a request we accepted a moment ago (otherwise a
@@ -98,6 +114,15 @@ export async function POST(
       }
     }
 
+    if (recheck && !epicAnswered)
+      return Response.json(
+        {
+          error:
+            "Epic still cannot confirm this friendship. Your order stays on hold until Epic confirms it or our team verifies it.",
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+
     await mutateState((s) => {
       const o = s.orders.find(
         (o) =>
@@ -109,7 +134,13 @@ export async function POST(
       if (!o) throw new Error("Unauthorized");
       const previous = o.status;
       const before = structuredClone(o);
-      recordFriendship(s, o, { ...input, sentAt: verifiedSentAt });
+      if (recheck) confirmUnverifiedFriendship(s, o, verifiedSentAt);
+      else if (epicAnswered)
+        recordFriendship(s, o, { ...input, sentAt: verifiedSentAt });
+      // Epic could not be asked: keep the order WAITING, the customer's time
+      // is only noted. It needs a live Epic re-check or a staff verification
+      // with a note before it can move on.
+      else recordUnverifiedFriendship(s, o, input);
       // Epic itself confirmed the friendship is old enough, so the order moves
       // on exactly as if staff had verified it (queued when already paid).
       if (autoVerified) verifyFriendship(s, o);
@@ -127,7 +158,9 @@ export async function POST(
         adminId: customer?.id || "guest",
         note: autoVerified
           ? "Customer confirmed friend request; Epic 48h eligibility verified automatically by Epic Bot"
-          : "Customer confirmed friend request for the assigned Epic account; awaiting manual verification",
+          : epicAnswered
+            ? "Customer confirmed friend request; Epic reports the waiting period is still running"
+            : "Customer confirmed friend request but Epic could not confirm it; their claimed time was not used and the wait counts from now. Staff must verify it with a note.",
         createdAt: o.updatedAt,
       });
     });

@@ -2,11 +2,14 @@ import "server-only";
 import {
   epicAuthClient,
   getResolvedEpicBotCredentials,
+  revokeEpicDeviceAuth,
   setInMemoryBotCredentials,
+  type EpicBotCredentials,
 } from "./auth-client";
+import { sealedSellerNotes } from "./credential-vault";
 import { mutateState, readOperationalState } from "@/server/repository";
 import type { SellerAccount } from "@/lib/types";
-import { isLiveSellerAccount, sellerNotes } from "@/lib/epic-accounts";
+import { isLiveSellerAccount, redactSellerAccount } from "@/lib/epic-accounts";
 
 export type VbucksSyncResult = {
   vbucks: number | null;
@@ -333,7 +336,7 @@ export async function syncAndPersistVbucks(
       target.nextRecoveryText = result.nextRecoveryText;
       target.giftingSyncedAt = result.syncedAt;
       target.lastCheckedAt = result.syncedAt;
-      target.notes = sellerNotes(target);
+      target.notes = sealedSellerNotes(target);
     }
   });
 
@@ -419,7 +422,7 @@ export async function syncAccountAllMetrics(
         target.isActive = true;
       }
       target.activeGifts = profile.activeGifts || null;
-      target.notes = sellerNotes(target);
+      target.notes = sealedSellerNotes(target);
     }
   });
 
@@ -455,6 +458,39 @@ export async function syncAccountAllMetrics(
 }
 
 /**
+ * Best effort: ask Epic to delete the bot's device auth before its credentials
+ * are wiped locally. Bounded in time, never throws, never blocks removal.
+ */
+async function revokeStoredDeviceAuth(
+  sellerAccountId: string,
+  creds: EpicBotCredentials,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (!creds.isConfigured || !creds.deviceId || !creds.accountId) return;
+    const state = await readOperationalState();
+    // Only the account's own credentials: never env/primary fallbacks.
+    if (!state.sellerAccounts.some((a) => a.id === sellerAccountId)) return;
+    await Promise.race([
+      (async () => {
+        const token = await epicAuthClient.getAccessToken(
+          false,
+          sellerAccountId,
+        );
+        await revokeEpicDeviceAuth(creds.accountId, creds.deviceId, token);
+      })(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 8000);
+      }),
+    ]);
+  } catch {
+    /* removal must succeed even when Epic is unreachable */
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
  * Disconnects an Epic bot account by removing its credentials and setting it to PAUSED.
  */
 export async function disconnectAccount(
@@ -462,6 +498,7 @@ export async function disconnectAccount(
   adminId = "system",
 ): Promise<void> {
   const creds = await getResolvedEpicBotCredentials(sellerAccountId);
+  await revokeStoredDeviceAuth(sellerAccountId, creds);
 
   await mutateState((s) => {
     const target = s.sellerAccounts.find((a) => a.id === sellerAccountId);
@@ -492,7 +529,7 @@ export async function disconnectAccount(
       target.updatedAt = new Date().toISOString();
       // Credentials live in `notes` in hosted mode; without rewriting it the
       // old device secret would be restored on the next state read.
-      target.notes = sellerNotes(target);
+      target.notes = sealedSellerNotes(target);
 
       s.auditLogs.push({
         id: crypto.randomUUID(),
@@ -570,8 +607,9 @@ export async function toggleAccountVisibility(
     }
 
     target.updatedAt = new Date().toISOString();
-    target.notes = sellerNotes(target);
-    updatedAccount = { ...target };
+    target.notes = sealedSellerNotes(target);
+    // Credentials never leave the server: callers get a redacted copy.
+    updatedAccount = redactSellerAccount(target) as SellerAccount;
 
     s.auditLogs.push({
       id: crypto.randomUUID(),
@@ -610,6 +648,7 @@ export async function removeEpicAccount(
   adminId = "system",
 ): Promise<void> {
   const creds = await getResolvedEpicBotCredentials(sellerAccountId);
+  await revokeStoredDeviceAuth(sellerAccountId, creds);
 
   await mutateState((s) => {
     const target = s.sellerAccounts.find((a) => a.id === sellerAccountId);
@@ -654,7 +693,7 @@ export async function removeEpicAccount(
     target.friendsCount = null;
     target.activeGifts = null;
     target.updatedAt = now;
-    target.notes = sellerNotes(target);
+    target.notes = sealedSellerNotes(target);
 
     // If the removed account was primary, elect the first remaining active account
     if (wasPrimary) {

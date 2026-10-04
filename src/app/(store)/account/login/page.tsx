@@ -1,8 +1,9 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { currentCustomer, safeNext } from "@/server/customer-auth";
 import { isDemo } from "@/server/repository";
 import { readStorefrontState as readState } from "@/server/catalog";
-import { AccountAuth } from "@/components/portal-account";
+import { AccountAuth } from "@/components/account-auth";
 const NOTICES: Record<string, { tone: "error" | "info"; text: string }> = {
   verified: {
     tone: "info",
@@ -15,6 +16,14 @@ const NOTICES: Record<string, { tone: "error" | "info"; text: string }> = {
   "signin-failed": {
     tone: "error",
     text: "Sign-in could not be completed. Please try again.",
+  },
+  "account-exists": {
+    tone: "error",
+    text: "An account with that email already exists. Sign in with your email and password instead.",
+  },
+  "email-unverified": {
+    tone: "error",
+    text: "Your email address is not verified yet. Check your inbox for the verification link, then try again.",
   },
 };
 export default async function Login({
@@ -29,6 +38,13 @@ export default async function Login({
   const notice =
     NOTICES[query.notice ?? ""] ??
     (query.error ? NOTICES["signin-failed"] : undefined);
+  // A guest order made on this browser is waiting to be saved: this is the
+  // first-purchase redirect from checkout. Anyone else (a payment or chat
+  // link, a returning customer on a new device) gets the sign-in tab.
+  const jar = await cookies(),
+    orderId = /^\/account\/orders\/([^/?#]+)/.exec(next)?.[1],
+    orderReserved = !!orderId && !!jar.get(`yl-order-${orderId}`),
+    returning = !!jar.get("yl-returning");
   return (
     <>
       {notice && (
@@ -43,6 +59,8 @@ export default async function Login({
         next={next}
         google={!isDemo() && s.settings.customerGoogleEnabled}
         emailRequired={s.settings.customerEmailRequired}
+        defaultMode={orderReserved && !returning ? "signup" : "login"}
+        orderReserved={orderReserved}
       />
     </>
   );

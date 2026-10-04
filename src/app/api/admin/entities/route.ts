@@ -10,14 +10,18 @@ import {
 } from "@/lib/validation";
 import { assertPermission, type Permission } from "@/lib/permissions";
 import { apiError, readJson } from "@/server/http";
-import type { State } from "@/lib/types";
+import type { State, PaymentMethod, SellerAccount } from "@/lib/types";
+import { redactSellerAccount } from "@/lib/epic-accounts";
+import { sealedSellerNotes } from "@/server/epic/credential-vault";
 const permissions: Record<EditableCollection, Permission> = {
   identityPlatforms: "settings",
   requirementConfigs: "settings",
   games: "catalog",
   pricingRules: "pricing",
   packages: "fortnite",
-  sellerAccounts: "fortnite",
+  // Bot accounts hold gift-sending credentials and what customers are told to
+  // add: super admins only (viewing the page stays under `fortnite`).
+  sellerAccounts: "bots",
   exclusions: "fortnite",
   paymentMethods: "settings",
   contactMethods: "settings",
@@ -26,6 +30,45 @@ const permissions: Record<EditableCollection, Permission> = {
   staff: "staff",
   platforms: "catalog",
 };
+
+// Where customers send money and how a payment is matched to it. Changing any
+// of these redirects customer funds, so only a super admin may, and every
+// change alerts all super admins. Open payment sessions keep the receiver
+// they were created with (snapshotted on the session), so this never alters
+// payments already in flight.
+const RECEIVER_FIELDS = [
+  "accountIdentifier",
+  "accountName",
+  "verificationReceiverIdentifier",
+  "verificationBank",
+  "verificationProvider",
+  "referenceNamespace",
+] as const;
+function receiverView(method: Partial<PaymentMethod>) {
+  // Mirrors the defaults the save path applies to manual methods, so a legacy
+  // method with unset fields compares equal to its normalized resubmission.
+  const provider = method.verificationProvider || "MANUAL";
+  return {
+    accountIdentifier: method.accountIdentifier ?? "",
+    accountName: method.accountName ?? "",
+    verificationProvider: provider as string,
+    verificationBank: method.verificationBank ?? "",
+    referenceNamespace:
+      method.referenceNamespace || (provider === "MANUAL" ? "ET_TRANSFER" : ""),
+    verificationReceiverIdentifier:
+      method.verificationReceiverIdentifier ||
+      (provider === "MANUAL" ? (method.accountIdentifier ?? "") : ""),
+  };
+}
+export function changedReceiverFields(
+  previous: Partial<PaymentMethod> | null | undefined,
+  next: Partial<PaymentMethod>,
+) {
+  const after = receiverView(next);
+  if (!previous) return [...RECEIVER_FIELDS];
+  const before = receiverView(previous);
+  return RECEIVER_FIELDS.filter((field) => before[field] !== after[field]);
+}
 const body = z
   .object({
     collection: z.string(),
@@ -53,7 +96,12 @@ export async function POST(request: Request) {
     const result = await mutateState((state) => {
       let before: unknown,
         after: unknown,
-        entityId = "settings";
+        entityId = "settings",
+        receiverChange: {
+          created: boolean;
+          fields: readonly string[];
+          name: string;
+        } | null = null;
       if (input.action === "settings") {
         assertPermission(admin.role, "settings");
         before = structuredClone(state.settings);
@@ -175,12 +223,54 @@ export async function POST(request: Request) {
             entityId = parsed.id;
             const index = records.findIndex((r) => r.id === parsed.id);
             before = index < 0 ? null : structuredClone(records[index]);
-            const value = {
+            if (collection === "paymentMethods") {
+              const changed = changedReceiverFields(
+                before as PaymentMethod | null,
+                parsed as PaymentMethod,
+              );
+              if (changed.length) {
+                if (admin.role !== "SUPER_ADMIN")
+                  throw new Error(
+                    "Forbidden: only a super admin can create a payment method or change where payments are received or verified.",
+                  );
+                receiverChange = {
+                  created: !before,
+                  fields: changed,
+                  name: (parsed as PaymentMethod).name,
+                };
+              }
+            }
+            let value = {
               ...parsed,
               createdAt:
                 (before as { createdAt?: string } | null)?.createdAt ?? now,
               updatedAt: now,
             };
+            if (collection === "sellerAccounts") {
+              // Credentials are never accepted from this route: keep whatever
+              // is stored (ciphertext, or legacy plaintext that gets sealed),
+              // so saving an account here can never wipe or replace them.
+              const previous = before as SellerAccount | null;
+              // Fields the form did not send (metrics, flags) keep their values.
+              const next = {
+                ...previous,
+                ...value,
+                deviceId: previous?.deviceId ?? null,
+                secret: previous?.secret ?? null,
+                launcherAuth: previous?.launcherAuth ?? null,
+                notes: previous?.notes ?? null,
+              } as SellerAccount;
+              delete (next as { hasCredentials?: boolean }).hasCredentials;
+              let notesAreJson = !next.notes;
+              if (next.notes)
+                try {
+                  notesAreJson = typeof JSON.parse(next.notes) === "object";
+                } catch {}
+              // Hosted storage keeps bot metadata (hidden/deleted flags,
+              // credentials) in `notes`; rebuild it with sealed credentials.
+              if (notesAreJson) next.notes = sealedSellerNotes(next);
+              value = next as typeof value;
+            }
             validateEpicSave(state, collection, value, before);
             if (collection === "platforms") {
               const provider = value as State["platforms"][number];
@@ -299,16 +389,68 @@ export async function POST(request: Request) {
         throw new Error(
           "Keep at least one enabled global default rule without date restrictions",
         );
+      // Bot credentials must never be copied into the audit trail.
+      const auditSafe = (value: unknown) =>
+        input.collection === "sellerAccounts" &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+          ? redactSellerAccount(value as SellerAccount)
+          : value;
       state.auditLogs.push({
         id: randomUUID(),
         adminId: admin.id,
         action: input.action,
         entityType: input.collection,
         entityId,
-        beforeJson: before,
-        afterJson: after,
+        beforeJson: auditSafe(before),
+        afterJson: auditSafe(after),
         createdAt: now,
       });
+      if (receiverChange) {
+        const change = receiverChange as {
+          created: boolean;
+          fields: readonly string[];
+          name: string;
+        };
+        const was = before as PaymentMethod | null;
+        const method = after as PaymentMethod;
+        const pick = (m: PaymentMethod | null) =>
+          m
+            ? Object.fromEntries(
+                change.fields.map((f) => [
+                  f,
+                  (m as unknown as Record<string, unknown>)[f] ?? null,
+                ]),
+              )
+            : null;
+        state.auditLogs.push({
+          id: randomUUID(),
+          adminId: admin.id,
+          action: "PAYMENT_RECEIVER_CHANGED",
+          entityType: "paymentMethods",
+          entityId,
+          beforeJson: pick(was),
+          afterJson: pick(method),
+          createdAt: now,
+        });
+        // In-app alert to every active super admin (the app has no email
+        // sender to reuse).
+        for (const staff of state.staff)
+          if (staff.isActive && staff.role === "SUPER_ADMIN")
+            state.notifications.push({
+              id: randomUUID(),
+              userId: staff.id,
+              audience: "ADMIN",
+              type: "PAYMENT_RECEIVER_CHANGED",
+              title: `${admin.displayName || "A super admin"} ${change.created ? "created" : "changed"} payment method "${change.name}"`,
+              body: `Changed: ${change.fields.join(", ")}. Open Audit logs to review. Payments already started keep their original receiver.`,
+              orderId: null,
+              conversationId: null,
+              readAt: null,
+              createdAt: now,
+            });
+      }
       return { ok: true };
     });
     return Response.json(result);

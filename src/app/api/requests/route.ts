@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { currentCustomer } from "@/server/customer-auth";
 import { attachOrder } from "@/lib/portal-workflow";
 import { assertOrigin, sign } from "@/server/auth";
-import { mutateState, consumeRateLimit, isDemo } from "@/server/repository";
+import { mutateState, isDemo } from "@/server/repository";
 import type { GiftOrderContext } from "@/lib/orders";
 import { liveGiftFacts } from "@/server/gift-facts";
 import {
@@ -11,6 +11,7 @@ import {
   requestOrders,
 } from "@/lib/cart-workflow";
 import { apiError, readJson } from "@/server/http";
+import { limitRequest, rateLimitResponse } from "@/server/route-limits";
 import {
   verifyCheckoutPrices,
   applyVerifiedPrices,
@@ -20,12 +21,17 @@ export async function POST(request: Request) {
   try {
     assertOrigin(request);
     const input = requestSchema.parse(await readJson(request));
-    await consumeRateLimit("requests-global", 60, 60000);
-    await consumeRateLimit(
-      `requests:${(input.customer.telegramUsername || input.customer.epicUsername).toLowerCase()}`,
-      5,
-      600000,
-    );
+    // Per address, then per typed name AND address, then a site-wide circuit
+    // breaker far above normal traffic (see src/server/route-limits.ts).
+    await limitRequest(request, {
+      key: "requests",
+      perIp: [60, 600],
+      subject: (
+        input.customer.telegramUsername || input.customer.epicUsername
+      ).toLowerCase(),
+      perSubject: [5, 600],
+      global: [600, 60],
+    });
     const customer = await currentCustomer();
     const verified = await verifyCheckoutPrices(
       (await existingCheckout(input.customer.idempotencyKey, true))
@@ -59,7 +65,9 @@ export async function POST(request: Request) {
       jar = await cookies();
     const options = {
       httpOnly: true,
-      sameSite: "strict" as const,
+      // Lax, not strict: the cookie must arrive on the redirect back from
+      // Google or an email link, or the guest order cannot be claimed.
+      sameSite: "lax" as const,
       secure: !isDemo(),
       path: "/",
       maxAge: 86400 * 30,
@@ -78,6 +86,6 @@ export async function POST(request: Request) {
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {
-    return apiError(e);
+    return rateLimitResponse(e) ?? apiError(e);
   }
 }

@@ -95,6 +95,22 @@ export function PaymentReview({
         </div>
       )}
 
+      {/* The name on the receipt: staff compare it with the customer before approving */}
+      <div className="payment-warning-banner" data-testid="payment-sender">
+        <CreditCard size={18} />
+        <div>
+          <span className="stat-label">Receipt sender (who paid)</span>
+          <strong style={{ display: "block", fontSize: "1.25rem", lineHeight: 1.3 }}>
+            {p.senderName || "Not shown on the receipt"}
+          </strong>
+          <p>
+            Customer account: <strong>{p.customerUsername || "Customer"}</strong>
+            {p.bank ? ` · Bank: ${p.bank}` : ""}. Make sure the two names match
+            before approving.
+          </p>
+        </div>
+      </div>
+
       {/* Primary Key Operational Info (Clean 4-card grid) */}
       <div className="payment-summary-grid">
         <div className="payment-stat-box">

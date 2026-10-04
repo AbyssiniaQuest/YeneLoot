@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { currentAdmin } from "@/server/auth";
 import { isDemo, readOperationalState, serviceClient } from "@/server/repository";
+import { readStorefrontState } from "@/server/catalog";
 import { isPublicGame } from "@/lib/business";
 export async function GET(
   _request: Request,
@@ -10,19 +11,26 @@ export async function GET(
   const { filename } = await params;
   if (!/^[0-9a-f-]{36}\.webp$/.test(filename))
     return new Response("Not found", { status: 404 });
-  const s = await readOperationalState(),
-    url = `/api/media/${filename}`;
-  const publicAsset = [
-    s.settings.logoUrl,
-    s.settings.faviconUrl,
-    ...s.games
-      .filter((g) => isPublicGame(g, s.settings))
-      .flatMap((g) => [g.coverImage, g.heroImage, ...g.screenshots]),
-    ...s.packages.filter((p) => p.isVisible).map((p) => p.image),
-    ...s.proofs
+  const url = `/api/media/${filename}`;
+  // Cheapest check first: the storefront snapshot (a short shared cache that
+  // holds the settings, packages and proofs, but no orders or games).
+  const store = await readStorefrontState();
+  let publicAsset = [
+    store.settings.logoUrl,
+    store.settings.faviconUrl,
+    ...store.packages.filter((p) => p.isVisible).map((p) => p.image),
+    ...store.proofs
       .filter((p) => p.isApproved && p.isVisible)
       .flatMap((p) => [p.imageUrl, p.thumbnailUrl]),
   ].includes(url);
+  if (!publicAsset) {
+    // Game images need the games of the operational snapshot.
+    const s = await readOperationalState();
+    publicAsset = s.games
+      .filter((g) => isPublicGame(g, s.settings))
+      .flatMap((g) => [g.coverImage, g.heroImage, ...g.screenshots])
+      .includes(url);
+  }
   if (!publicAsset && !(await currentAdmin()))
     return new Response("Not found", { status: 404 });
   try {
@@ -45,7 +53,11 @@ export async function GET(
     return new Response(new Uint8Array(bytes), {
       headers: {
         "Content-Type": "image/webp",
-        "Cache-Control": "private, no-store",
+        // Only an asset the store itself publishes may be cached by browsers
+        // and CDNs; an admin-only read is never stored.
+        "Cache-Control": publicAsset
+          ? "public, max-age=3600, stale-while-revalidate=86400"
+          : "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });

@@ -40,11 +40,53 @@ export function serviceClient() {
 let hostedState: { state: State; expiresAt: number } | null = null;
 let hostedRead: Promise<State> | null = null;
 let hostedRevision = 0;
-let operationalState: { state: State; expiresAt: number } | null = null;
+let operationalState: { state: State; expiresAt: number; at: number } | null =
+  null;
 let operationalRead: Promise<State> | null = null;
 let operationalRevision = 0;
-export function invalidateHostedState() {
-  invalidatePublicReads();
+// Collections that never feed the public catalog, shop or storefront caches
+// (orders, payments, chat, customers, notifications and their history). A
+// mutation that only touches these has no reason to flush the public caches.
+// Anything not listed here (games, platforms, settings, pricing, shop items,
+// content, ...) is treated as public, so the default stays "flush".
+const PRIVATE_COLLECTIONS = new Set<string>([
+  "orders",
+  "refunds",
+  "orderHistory",
+  "auditLogs",
+  "customerProfiles",
+  "customerAuth",
+  "conversations",
+  "chatMessages",
+  "chatAttachments",
+  "internalNotes",
+  "paymentVerifications",
+  "paymentJobs",
+  "paymentHistory",
+  "deliveries",
+  "notifications",
+  "chatReads",
+  "orderApprovals",
+  "purchaseRequests",
+  "requestItems",
+  "customerAccounts",
+  "verifiedFriendships",
+  "friendshipReuses",
+  "gamingIdentities",
+  "sellerAssignments",
+  "friendshipRequests",
+  "orderRequirements",
+  "giftFulfillments",
+]);
+export const touchesPublicData = (collections: string[]) =>
+  collections.some((key) => !PRIVATE_COLLECTIONS.has(key));
+/**
+ * Drops the 5-second state caches. The public catalog/shop/storefront caches
+ * are flushed too unless the caller says the change cannot reach them
+ * (`publicReads: false`); omitting the option keeps the safe behaviour.
+ */
+export function invalidateHostedState(options?: { publicReads?: boolean }) {
+  if (options?.publicReads !== false) invalidatePublicReads();
   hostedRevision++;
   hostedState = null;
   operationalRevision++;
@@ -103,9 +145,25 @@ async function localDatabase() {
   migratePortal(db);
   return db;
 }
-export async function readOperationalState(fresh = false): Promise<State> {
+/**
+ * `fresh: true` always asks the database. `{ maxAgeMs }` accepts a cached
+ * snapshot only if it is that young (writes on this server always clear the
+ * cache, so a customer still sees their own just-sent message at once; the
+ * short age bounds how stale another server's write can look). The default
+ * keeps the normal 5-second cache.
+ */
+export async function readOperationalState(
+  fresh: boolean | { maxAgeMs: number } = false,
+): Promise<State> {
+  const maxAgeMs = typeof fresh === "object" ? fresh.maxAgeMs : null;
+  if (typeof fresh === "object") fresh = false;
   if (!supabaseConfigured()) return readState(fresh);
-  if (!fresh && operationalState && operationalState.expiresAt > Date.now())
+  if (
+    !fresh &&
+    operationalState &&
+    operationalState.expiresAt > Date.now() &&
+    (maxAgeMs === null || Date.now() - operationalState.at <= maxAgeMs)
+  )
     return operationalState.state;
   if (!fresh && operationalRead) return operationalRead;
   const revision = operationalRevision;
@@ -116,7 +174,11 @@ export async function readOperationalState(fresh = false): Promise<State> {
       if (!error) {
         const state = upgradePortalState(data.state as State);
         if (revision === operationalRevision) {
-          operationalState = { state, expiresAt: Date.now() + 5000 };
+          operationalState = {
+            state,
+            expiresAt: Date.now() + 5000,
+            at: Date.now(),
+          };
         }
         return state;
       }
@@ -166,7 +228,9 @@ export async function mutateState<T>(
   },
 ): Promise<T> {
   if (supabaseConfigured()) {
-    invalidateHostedState();
+    // Only the short state caches need dropping before the read; public
+    // catalog/shop caches are flushed after the commit, and only if needed.
+    invalidateHostedState({ publicReads: false });
     for (let attempt = 0; attempt < 5; attempt++) {
       const client = serviceClient(),
         snapshot = await client.rpc(
@@ -211,6 +275,7 @@ export async function mutateState<T>(
           .map((k) => [k, after[k as keyof State]]),
       );
       if (Object.keys(changes).length === 0) return result;
+      const publicChange = touchesPublicData(Object.keys(changes));
       const previousGames = new Map(
         before.games.map((g) => [g.id, JSON.stringify(g)]),
       );
@@ -247,7 +312,7 @@ export async function mutateState<T>(
         throw new Error("Database update failed");
       }
       if (commit.data === true) {
-        invalidateHostedState();
+        invalidateHostedState({ publicReads: publicChange });
         return result;
       }
     }
@@ -310,4 +375,47 @@ export async function consumeRateLimit(
   } finally {
     db.close();
   }
+}
+/**
+ * Reads the live counters for some rate-limit keys WITHOUT counting a request
+ * (used where only failures are counted, such as the admin sign-in). Keys that
+ * do not exist or have expired are simply absent from the result. If the
+ * counters cannot be read this throws, like consumeRateLimit does: a limiter
+ * that cannot be checked must not let attempts through.
+ */
+export async function peekRateLimits(
+  keys: string[],
+): Promise<Map<string, { count: number; resetsInMs: number }>> {
+  const found = new Map<string, { count: number; resetsInMs: number }>();
+  if (!keys.length) return found;
+  if (supabaseConfigured()) {
+    const { data, error } = await serviceClient()
+      .from("rate_limits")
+      .select("key,count,resets_at")
+      .in("key", keys);
+    if (error) throw new Error("Too many requests. Please try again later.");
+    for (const row of data ?? []) {
+      const resetsInMs = Date.parse(row.resets_at as string) - Date.now();
+      if (resetsInMs > 0)
+        found.set(row.key as string, {
+          count: Number(row.count),
+          resetsInMs,
+        });
+    }
+    return found;
+  }
+  const db = await localDatabase();
+  try {
+    const now = Date.now();
+    const rows = db
+      .prepare(
+        `SELECT key,count,resets FROM rate_limits WHERE resets>? AND key IN (${keys.map(() => "?").join(",")})`,
+      )
+      .all(now, ...keys) as { key: string; count: number; resets: number }[];
+    for (const row of rows)
+      found.set(row.key, { count: row.count, resetsInMs: row.resets - now });
+  } finally {
+    db.close();
+  }
+  return found;
 }

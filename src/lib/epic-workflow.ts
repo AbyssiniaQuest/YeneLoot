@@ -303,7 +303,111 @@ export function recordFriendship(
       : "READY_FOR_VERIFICATION";
   o.updatedAt = r.updatedAt;
 }
-export function verifyFriendship(s: State, o: Order, now = new Date()) {
+/**
+ * Written to the order's admin notes when a customer says they sent the friend
+ * request but Epic could not be asked. Their claimed time is only a note: the
+ * waiting period counts from when they confirmed. Such an order cannot be
+ * verified until Epic confirms the friendship, or staff verify it by hand and
+ * explain how in a note.
+ */
+export const UNVERIFIED_FRIENDSHIP_MARKER = "[UNVERIFIED FRIENDSHIP]";
+const MANUAL_VERIFY_MARKER = "[FRIENDSHIP VERIFIED MANUALLY]";
+export const isUnverifiedFriendship = (o: Pick<Order, "adminNotes">) =>
+  (o.adminNotes ?? "").includes(UNVERIFIED_FRIENDSHIP_MARKER);
+const withoutLines = (text: string, marker: string) =>
+  text
+    .split("\n")
+    .filter((line) => !line.startsWith(marker))
+    .join("\n");
+
+/**
+ * The customer confirmed a friend request but Epic gave no ELIGIBLE or
+ * WAITING_PERIOD answer, so their time cannot be trusted. Record the request
+ * as sent now (the wait runs from now), keep it WAITING whatever the claimed
+ * time was, and keep the claim as an admin note only.
+ */
+export function recordUnverifiedFriendship(
+  s: State,
+  o: Order,
+  input: {
+    sellerAccountId: string;
+    friendshipId: string;
+    sentAt: string;
+    confirmed: boolean;
+  },
+  now = new Date(),
+) {
+  const claimed = Date.parse(input.sentAt);
+  if (
+    !Number.isFinite(claimed) ||
+    claimed > now.getTime() + 5000 ||
+    claimed < now.getTime() - 365 * 86400000
+  )
+    throw new Error(
+      "Enter a valid past friend request time within the last year",
+    );
+  recordFriendship(s, o, { ...input, sentAt: now.toISOString() }, now);
+  const r = activeFriendship(s, o)!;
+  r.status = "WAITING";
+  o.status = "WAITING_FOR_FRIENDSHIP";
+  addAdminNote(
+    o,
+    `${UNVERIFIED_FRIENDSHIP_MARKER} Epic could not confirm this friend request. The customer says it was sent ${new Date(claimed).toISOString()}; that time was not used. The wait counts from ${r.sentAt}. Re-check with Epic, or verify manually and add a note.`,
+  );
+}
+
+/**
+ * A live Epic answer arrived for a friendship that was only claimed: use
+ * Epic's own age for the request and drop the unverified marker.
+ */
+export function confirmUnverifiedFriendship(
+  s: State,
+  o: Order,
+  epicSentAt: string,
+  now = new Date(),
+) {
+  const r = activeFriendship(s, o),
+    requirements = orderRequirements(s, o);
+  if (!r?.sentAt || !isUnverifiedFriendship(o))
+    throw new Error("This friendship does not need an Epic re-check");
+  if (["COMPLETED", "CANCELLED", "REFUNDED", "FAILED"].includes(o.status))
+    throw new Error("This order is closed");
+  const sent = Math.min(Date.parse(epicSentAt), now.getTime());
+  if (!Number.isFinite(sent)) throw new Error("Epic returned an invalid time");
+  r.sentAt = new Date(sent).toISOString();
+  r.estimatedEligibleAt = new Date(
+    sent +
+      (requirements.requireFriendshipWait
+        ? requirements.friendshipWaitHours
+        : 0) *
+        3600000,
+  ).toISOString();
+  r.status =
+    Date.parse(r.estimatedEligibleAt) > now.getTime()
+      ? "WAITING"
+      : "READY_FOR_CHECK";
+  r.updatedAt = now.toISOString();
+  o.friendRequestSentAt = r.sentAt;
+  o.estimatedEligibilityAt = r.estimatedEligibleAt;
+  o.status =
+    r.status === "WAITING"
+      ? "WAITING_FOR_FRIENDSHIP"
+      : "READY_FOR_VERIFICATION";
+  o.adminNotes = withoutLines(o.adminNotes, UNVERIFIED_FRIENDSHIP_MARKER);
+  o.updatedAt = r.updatedAt;
+}
+
+/**
+ * Marks the friendship verified. `options.note` is the staff member's note:
+ * required when the friendship was only claimed by the customer (Epic never
+ * confirmed it). Automatic verification (a live Epic answer) needs no note.
+ */
+export function verifyFriendship(
+  s: State,
+  o: Order,
+  now = new Date(),
+  options: { note?: string } = {},
+) {
   const r = activeFriendship(s, o);
   if (!r?.sentAt || !r.estimatedEligibleAt)
     throw new Error(
@@ -311,6 +415,20 @@ export function verifyFriendship(s: State, o: Order, now = new Date()) {
     );
   if (Date.parse(r.estimatedEligibleAt) > now.getTime())
     throw new Error("The estimated waiting period has not elapsed");
+  if (isUnverifiedFriendship(o)) {
+    // The admin note box is pre-filled with the existing notes, so only lines
+    // that were actually added count as the explanation.
+    const prior = new Set(o.adminNotes.split("\n").map((l) => l.trim()));
+    const added = withoutLines(options.note ?? "", UNVERIFIED_FRIENDSHIP_MARKER)
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !prior.has(l));
+    if (!added.length)
+      throw new Error(
+        "Epic could not confirm this friendship. Add a note explaining how you verified it (for example, you saw the friend in the Epic account) before verifying manually.",
+      );
+    addAdminNote(o, `${MANUAL_VERIFY_MARKER} ${added.join(" ")}`);
+  }
   r.verifiedAt = now.toISOString();
   r.status = "VERIFIED";
   r.updatedAt = r.verifiedAt;

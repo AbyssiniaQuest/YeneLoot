@@ -118,6 +118,12 @@ export type Settings = WorkflowSettings &
     chatAllowClosedReplies: boolean;
     paymentWindowMinutes?: number;
     paymentSubmissionLimit?: number;
+    /**
+     * An upstream price drop larger than this many percent (against the last
+     * verified price) is not applied automatically; staff review it first.
+     * Default 60. No admin UI yet.
+     */
+    priceDropReviewPercent?: number;
     supportTelegramUsername?: string;
     supportDiscordUsername?: string;
     storeName: string;

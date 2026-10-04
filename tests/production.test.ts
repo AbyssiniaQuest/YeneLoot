@@ -6,11 +6,14 @@ import {
   assertUninitialized,
   createProductionSeed,
 } from "../src/lib/production-seed";
-import { validateProductionEnv } from "../scripts/production-env.mjs";
+import {
+  validateProductionEnv,
+  productionEnvWarnings,
+} from "../scripts/production-env.mjs";
 
 describe("Production deployment", () => {
   it("rejects missing secrets, local demo, and malformed production values", () => {
-    expect(validateProductionEnv({})).toHaveLength(7);
+    expect(validateProductionEnv({})).toHaveLength(8);
     const valid = {
       APP_URL: "https://store.example",
       NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
@@ -19,9 +22,59 @@ describe("Production deployment", () => {
       SESSION_SECRET: "s".repeat(48),
       PAYMENT_WORKER_SECRET: "w".repeat(48),
       DELIVERY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+      EPIC_CREDENTIAL_KEY: Buffer.alloc(32, 2).toString("base64"),
       DEMO_MODE: "false",
     };
     expect(validateProductionEnv(valid)).toEqual([]);
+    // Epic credential key: required, 32 bytes (base64 or hex), distinct.
+    expect(
+      validateProductionEnv({ ...valid, EPIC_CREDENTIAL_KEY: "" }),
+    ).toEqual(["EPIC_CREDENTIAL_KEY is required"]);
+    expect(
+      validateProductionEnv({ ...valid, EPIC_CREDENTIAL_KEY: "short" }),
+    ).toHaveLength(1);
+    expect(
+      validateProductionEnv({ ...valid, EPIC_CREDENTIAL_KEY: "ab".repeat(32) }),
+    ).toEqual([]);
+    expect(
+      validateProductionEnv({
+        ...valid,
+        EPIC_CREDENTIAL_KEY: valid.DELIVERY_ENCRYPTION_KEY,
+      }),
+    ).toHaveLength(1);
+    // The browser-visible anon key must not be a privileged key.
+    const jwt = (role: string) =>
+      `h.${Buffer.from(JSON.stringify({ role })).toString("base64url")}.s`;
+    expect(
+      validateProductionEnv({ ...valid, NEXT_PUBLIC_SUPABASE_ANON_KEY: jwt("anon") }),
+    ).toEqual([]);
+    expect(
+      validateProductionEnv({
+        ...valid,
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: jwt("service_role"),
+      }),
+    ).toHaveLength(1);
+    expect(
+      validateProductionEnv({
+        ...valid,
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_secret_abc",
+      }),
+    ).toHaveLength(1);
+    expect(
+      validateProductionEnv({
+        ...valid,
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: valid.SUPABASE_SERVICE_ROLE_KEY,
+      }),
+    ).toHaveLength(1);
+    // Verify.ET secrets are only a warning, never a deploy blocker.
+    expect(productionEnvWarnings(valid)).toHaveLength(2);
+    expect(
+      productionEnvWarnings({
+        ...valid,
+        VERIFY_ET_API_KEY: "k",
+        VERIFY_ET_WEBHOOK_SECRET: "w",
+      }),
+    ).toEqual([]);
     expect(
       validateProductionEnv({
         ...valid,

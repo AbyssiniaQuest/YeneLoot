@@ -33,24 +33,52 @@ export const readStorefrontState = cache(async (): Promise<State> => {
   return { ...empty, ...data } as State;
 });
 
+const CATALOG_SORTS = new Set([
+  "featured",
+  "newest",
+  "price-asc",
+  "price-desc",
+  "discount",
+  "alphabetical",
+]);
+// Plain non-negative numbers only: "0x10", "1e3", "-1" or "Infinity" would pass
+// a bare Number() check but make the database reject the query.
+const PRICE_NUMBER = /^\d{1,9}(\.\d{1,2})?$/;
+const text = (value: string | null, max: number) =>
+  (value ?? "").trim().slice(0, max);
+/**
+ * The only filters the catalog understands, normalised: unknown keys are
+ * dropped, numbers are validated strictly and values are clamped, so no
+ * combination of query-string tricks can create a cache entry of its own or
+ * reach the database as something unexpected. Keys are added in a fixed order
+ * so equal searches share one cache entry.
+ */
 export function catalogParams(input: URLSearchParams) {
-  const params = new URLSearchParams(input);
+  const params = new URLSearchParams(),
+    page = input.get("page") ?? "";
   params.set(
     "page",
-    String(
-      Math.min(
-        100000,
-        Math.max(1, Math.floor(Number(params.get("page"))) || 1),
-      ),
-    ),
+    /^\d{1,6}$/.test(page.trim())
+      ? String(Math.min(100000, Math.max(1, Number(page))))
+      : "1",
   );
-  params.set("q", (params.get("q") ?? "").slice(0, 100));
-  for (const key of ["min", "max"])
-    if (
-      params.has(key) &&
-      (!Number.isFinite(Number(params.get(key))) || Number(params.get(key)) < 0)
-    )
-      params.delete(key);
+  params.set("q", text(input.get("q"), 100));
+  for (const [key, max] of [
+    ["genre", 100],
+    ["platform", 100],
+    ["publisher", 150],
+  ] as const) {
+    const value = text(input.get(key), max);
+    if (value) params.set(key, value);
+  }
+  for (const key of ["featured", "top", "discount"])
+    if (input.get(key) === "true") params.set(key, "true");
+  const sort = text(input.get("sort"), 20);
+  if (CATALOG_SORTS.has(sort)) params.set("sort", sort);
+  for (const key of ["min", "max"]) {
+    const value = text(input.get(key), 12);
+    if (PRICE_NUMBER.test(value)) params.set(key, String(Number(value)));
+  }
   return params;
 }
 export async function browseCatalog(input: URLSearchParams, state?: State) {
@@ -155,6 +183,8 @@ export async function catalogGame(
   field: "id" | "slug" = "id",
   state?: State,
 ): Promise<Game | null> {
+  // A real id or slug is short; anything longer would only fill the cache.
+  if (!value || value.length > 200) return null;
   const s = state ?? (await readStorefrontState());
   let game: Game | undefined;
   if (!supabaseConfigured()) game = s.games.find((g) => g[field] === value);

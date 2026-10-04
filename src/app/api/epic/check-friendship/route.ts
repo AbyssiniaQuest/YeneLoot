@@ -2,6 +2,7 @@ import { z } from "zod";
 import { assertOrigin, sign } from "@/server/auth";
 import { consumeRateLimit, readOperationalState } from "@/server/repository";
 import { readJson } from "@/server/http";
+import { clientIp } from "@/server/client-ip";
 import {
   checkCustomerFriendship,
   toPublicFriendshipCheck,
@@ -91,10 +92,8 @@ export async function POST(request: Request) {
 
   try {
     // Rate-limiting safeguards: 30 lookups per minute per IP, 15 per username
-    const ip =
-      request.headers.get("x-real-ip") ||
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      "local";
+    // Trusted address only (never the first x-forwarded-for hop a visitor can write).
+    const ip = clientIp(request);
     await consumeRateLimit(`epic-check-ip:${sign(ip)}`, 30, 60000);
     await consumeRateLimit(
       `epic-check-user:${sign(input.customerEpicUsername.toLowerCase())}`,

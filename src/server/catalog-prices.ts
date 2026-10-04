@@ -33,6 +33,8 @@ type VerifiedPrice = {
   providerId: string;
   game: Game;
   verifiedAt: number;
+  /** The live upstream game when its price drop was held back for review. */
+  upstream?: Game;
 };
 const priceFields = [
   "originalUsdPrice",
@@ -93,6 +95,48 @@ async function livePrice(game: Game, state: State): Promise<VerifiedPrice> {
     verifiedAt: Date.now(),
   };
 }
+
+const REVIEWED_DROP = ["DISMISSED", "KEEP_MANUAL", "REMOVE_OVERRIDE"];
+/**
+ * Upstream price guard. A live price far below the last verified one (more
+ * than `settings.priceDropReviewPercent`, default 60) is more likely a bad
+ * upstream feed than a real sale, so it is not applied automatically. Staff
+ * see it under "Needs attention"; resolving that alert (Dismiss) accepts the
+ * new price on the next refresh. With no previous verified price there is
+ * nothing to compare with and the live price is applied as before.
+ */
+export function priceDropNeedsReview(
+  game: Game,
+  live: Pick<
+    Game,
+    | "originalUsdPrice"
+    | "saleUsdPrice"
+    | "discountStartsAt"
+    | "discountEndsAt"
+  >,
+  state: Pick<State, "settings" | "priceChanges">,
+  now = new Date(),
+) {
+  const percent = state.settings.priceDropReviewPercent ?? 60;
+  const previous = getActiveSourcePrice(game, now);
+  if (
+    !(game.lastPriceCheckedAt || game.lastSyncedAt) ||
+    !Number.isFinite(previous) ||
+    previous <= 0
+  )
+    return false;
+  const next = getActiveSourcePrice(live, now);
+  if (!Number.isFinite(next) || !(next < previous * (1 - percent / 100)))
+    return false;
+  // Staff already looked at exactly this price and accepted it.
+  return !state.priceChanges.some(
+    (c) =>
+      c.gameId === game.id &&
+      REVIEWED_DROP.includes(c.reviewStatus) &&
+      c.newOriginalUsd === live.originalUsdPrice &&
+      c.newSaleUsd === live.saleUsdPrice,
+  );
+}
 export function applyVerifiedPrices(state: State, verified: VerifiedPrice[]) {
   for (const item of verified) {
     if (Date.now() - item.verifiedAt > 120000)
@@ -106,6 +150,43 @@ export function applyVerifiedPrices(state: State, verified: VerifiedPrice[]) {
       game.platformId !== item.providerId
     )
       throw new Error("Product changed. Please refresh checkout");
+    const live = item.upstream ?? item.game;
+    if (priceDropNeedsReview(game, live, state)) {
+      // Keep the previous verified price for this order and raise an
+      // UNREVIEWED alert (once per distinct upstream price).
+      if (
+        !state.priceChanges.some(
+          (c) =>
+            c.gameId === game.id &&
+            c.reviewStatus === "UNREVIEWED" &&
+            c.newOriginalUsd === live.originalUsdPrice &&
+            c.newSaleUsd === live.saleUsdPrice,
+        )
+      )
+        state.priceChanges.push({
+          id: randomUUID(),
+          gameId: game.id,
+          oldOriginalUsd: game.originalUsdPrice,
+          newOriginalUsd: live.originalUsdPrice,
+          oldSaleUsd: game.saleUsdPrice,
+          newSaleUsd: live.saleUsdPrice,
+          detectedAt: new Date(item.verifiedAt).toISOString(),
+          reviewStatus: "UNREVIEWED",
+          reviewedBy: null,
+          reviewedAt: null,
+        });
+      item.upstream = live;
+      item.game = { ...item.game };
+      for (const key of priceFields)
+        Object.assign(item.game, { [key]: game[key] });
+      // The previous price is still the one in force; just note that the
+      // source was checked, so browsing does not re-query it on every view.
+      game.lastSyncedAt = new Date(item.verifiedAt).toISOString();
+      game.lastPriceCheckedAt = game.lastSyncedAt;
+      item.game.lastSyncedAt = game.lastSyncedAt;
+      item.game.lastPriceCheckedAt = game.lastSyncedAt;
+      continue;
+    }
     if (
       game.originalUsdPrice !== item.game.originalUsdPrice ||
       game.saleUsdPrice !== item.game.saleUsdPrice
@@ -147,6 +228,10 @@ export async function verifyCheckoutPrices(ids: string[]) {
     (s) => {
       changed = verified.some((v) => {
         const previous = s.games.find((g) => g.id === v.id);
+        // A held-back drop keeps the previous price, so nothing changed for
+        // this customer and the order may continue at that price.
+        if (previous && priceDropNeedsReview(previous, v.upstream ?? v.game, s))
+          return false;
         return (
           !previous ||
           calculateGameEtbPrice(previous, s.pricingRules, s.settings).final !==

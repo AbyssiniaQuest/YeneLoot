@@ -17,15 +17,34 @@ async function post(
   expect(r.status(), await r.text()).toBe(status);
   return r.json();
 }
+// Default sign-up path: email + password. In demo mode no email is sent and
+// the account is signed in straight away. The username is generated from the
+// email prefix.
 async function signup(page: Page) {
+  const id = crypto.randomUUID().slice(0, 12).replaceAll("-", ""),
+    username = `qa_${id}`,
+    email = `${username}@example.test`,
+    password = `QA-only-${crypto.randomUUID()}`;
+  await page.goto("/account/login");
+  await page.getByRole("tab", { name: "Create account", exact: true }).click();
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create account & continue" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  return { username, email, password };
+}
+// Username-only sign-up: the explicit "no email" choice.
+async function signupWithUsername(page: Page) {
   const username = `qa_${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`,
     password = `QA-only-${crypto.randomUUID()}`;
   await page.goto("/account/login");
+  await page.getByRole("tab", { name: "Create account", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create an account", exact: true })
+    .getByRole("button", { name: "No email? Use a username instead" })
     .click();
   await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel(/I don't have an email/).check();
   await page.getByRole("button", { name: "Create account & continue" }).click();
   await expect(page).toHaveURL(/\/account$/);
   return { username, password };
@@ -62,11 +81,14 @@ test("V-Bucks Buy signs in and opens payment without gaming details", async ({ p
   await expect(page.getByRole("button", { name: "Add 1,000 V-Bucks to cart" })).toHaveCount(0);
   await page.getByRole("button", { name: "Buy now" }).click();
   await expect(page).toHaveURL(/\/account\/login\?next=/);
-  const username = `qa_${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`;
-  await page.getByRole("button", { name: "Create an account", exact: true }).click();
-  await page.getByLabel("Username", { exact: true }).fill(username);
+  // Without a guest order or a returning-customer mark, Sign in is the default; a new customer opens the other tab.
+  await expect(page.getByRole("tab", { name: "Sign in", selected: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Create account" }).click();
+  await expect(page.getByRole("tab", { name: "Create account", selected: true })).toBeVisible();
+  const email = `qa_${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}@example.test`;
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(`QA-only-${crypto.randomUUID()}`);
-  await page.getByRole("button", { name: "Create account & continue" }).click();
+  await page.getByRole("button", { name: /^Create account & continue$/ }).click();
   await expect(page).toHaveURL(/\/account\/orders\/[^/]+\/payment$/, { timeout: 15000 });
   await expect(page.getByRole("heading", { name: "Complete your payment" })).toBeVisible();
   await expect(page.getByLabel("Transaction reference")).toBeVisible();
@@ -265,7 +287,7 @@ test("customer signup, payment, private chat, admin delivery, completion and rel
   ).toBeVisible();
   await post(page.request, "/api/customer/auth", { action: "logout" });
   await page.goto("/account/login");
-  await page.getByLabel("Username or Email").fill(credentials.username);
+  await page.getByLabel("Email or username").fill(credentials.email);
   await page.getByLabel("Password", { exact: true }).fill(credentials.password);
   await page.getByRole("button", { name: "Sign in & continue" }).click();
   await expect(page).toHaveURL(/\/account$/);
@@ -486,4 +508,161 @@ test("mobile cart keeps separate checkout routes and removes one item at a time"
   await expect(page.locator(".cart-item")).toHaveCount(1);
   await game.getByRole("button", { name: "Remove Cyberpunk 2077 from cart" }).click();
   await expect(page.locator(".cart-item")).toHaveCount(0);
+});
+
+test("sign-in and create-account tabs keep typed values and the password can be shown", async ({
+  page,
+}) => {
+  await page.goto("/account/login");
+  // No checkout redirect: the visitor lands on Sign in.
+  await expect(page.getByRole("tab", { name: "Sign in", selected: true })).toBeVisible();
+  await page.getByLabel("Email or username").fill("someone@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("hunter-two");
+  await page.getByRole("tab", { name: "Create account", exact: true }).click();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("someone@example.com");
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toHaveValue("hunter-two");
+  // The rule sits above the field and is linked to it.
+  await expect(page.locator("#auth-password-hint")).toHaveText("Use at least 6 characters.");
+  await expect(password).toHaveAttribute("aria-describedby", /auth-password-hint/);
+  expect(
+    await page.evaluate(() => {
+      const hint = document.getElementById("auth-password-hint"),
+        input = document.getElementById("auth-password");
+      return !!hint && !!input && !!(hint.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }),
+  ).toBe(true);
+  // Show / hide toggle.
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await expect(password).toHaveValue("hunter-two");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  // Username mode is a secondary link, and its value survives a tab round trip.
+  await page.getByRole("button", { name: "No email? Use a username instead" }).click();
+  await page.getByLabel("Username", { exact: true }).fill("tab_keeper");
+  await page.getByRole("tab", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Email or username")).toHaveValue("someone@example.com");
+  await page.getByRole("tab", { name: "Create account", exact: true }).click();
+  await expect(page.getByLabel("Username", { exact: true })).toHaveValue("tab_keeper");
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("hunter-two");
+  await expect(page.getByLabel(/I don't have an email/)).not.toBeChecked();
+});
+
+test("common and short passwords are refused with friendly inline messages", async ({
+  page,
+}) => {
+  const id = crypto.randomUUID().slice(0, 10).replaceAll("-", "");
+  await page.goto("/account/login");
+  await page.getByRole("tab", { name: "Create account", exact: true }).click();
+  await page.getByLabel("Email", { exact: true }).fill(`weak_${id}@example.test`);
+  await page.getByLabel("Password", { exact: true }).fill("password");
+  await page.getByRole("button", { name: "Create account & continue" }).click();
+  await expect(page.getByText("Choose a less common password")).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  // Six characters is enough when the password is not on the common list.
+  await page.getByLabel("Password", { exact: true }).fill("k9#mQ2");
+  await page.getByRole("button", { name: "Create account & continue" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  // The server also enforces it, whatever the browser sends.
+  const weak = await page.request.post("/api/customer/auth", {
+    headers,
+    data: { action: "signup", email: `weak2_${id}@example.test`, password: "12345" },
+  });
+  expect(weak.status()).toBe(400);
+  expect((await weak.json()).error).toMatch(/at least 6 characters/);
+});
+
+test("generated usernames are unique and the profile shows them", async ({ page, browser }) => {
+  const prefix = `dup${crypto.randomUUID().slice(0, 8).replaceAll("-", "")}`;
+  const sign = async (target: Page, domain: string) => {
+    await target.goto("/account/login");
+    await target.getByRole("tab", { name: "Create account", exact: true }).click();
+    await target.getByLabel("Email", { exact: true }).fill(`${prefix}@${domain}`);
+    await target.getByLabel("Password", { exact: true }).fill(`QA-only-${crypto.randomUUID()}`);
+    await target.getByRole("button", { name: "Create account & continue" }).click();
+    await expect(target).toHaveURL(/\/account$/);
+    await target.goto("/account/profile");
+    return target.getByLabel("YeneLoot username").inputValue();
+  };
+  expect(await sign(page, "example.test")).toBe(prefix);
+  const other = await browser.newContext();
+  const second = await sign(await other.newPage(), "example.org");
+  expect(second).toMatch(new RegExp(`^${prefix}_\\d{2,}$`));
+  await other.close();
+});
+
+test("username-only sign-up needs the explicit choice and keeps working", async ({ page }) => {
+  const credentials = await signupWithUsername(page);
+  await post(page.request, "/api/customer/auth", { action: "logout" });
+  await page.goto("/account/login");
+  await page.getByLabel("Email or username").fill(credentials.username);
+  await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Sign in & continue" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  // The server refuses a username-only account without the explicit choice.
+  const refused = await page.request.post("/api/customer/auth", {
+    headers,
+    data: { action: "signup", username: `qa_${crypto.randomUUID().slice(0, 10).replaceAll("-", "")}`, password: "k9#mQ2x" },
+  });
+  expect(refused.status()).toBe(400);
+});
+
+test("Security page: add an email later, sign out of all devices, show new password", async ({
+  page,
+  browser,
+}) => {
+  const credentials = await signupWithUsername(page);
+  await page.goto("/account/security");
+  await expect(page.getByRole("heading", { name: "Add or verify email" })).toBeVisible();
+  const newPassword = page.getByLabel("New password", { exact: true });
+  await expect(newPassword).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show new password" }).click();
+  await expect(newPassword).toHaveAttribute("type", "text");
+  await expect(page.locator("#security-new-password-hint")).toHaveText("Use at least 6 characters.");
+  // Add an email (demo mode saves it without sending mail).
+  const email = `${credentials.username}@example.test`;
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Add email" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Email saved/ })).toBeVisible();
+  // Both the username and the new email now sign in.
+  const second = await browser.newContext();
+  const other = await second.newPage();
+  await other.goto("/account/login");
+  await other.getByLabel("Email or username").fill(email);
+  await other.getByLabel("Password", { exact: true }).fill(credentials.password);
+  await other.getByRole("button", { name: "Sign in & continue" }).click();
+  await expect(other).toHaveURL(/\/account$/);
+  // Sign out of all devices ends the other browser's session too.
+  await page.reload();
+  await page.getByRole("button", { name: "Sign out of all devices" }).click();
+  await expect(page).toHaveURL(/\/account\/login/);
+  await other.goto("/account/orders");
+  await expect(other).toHaveURL(/\/account\/login/);
+  await second.close();
+});
+
+test("logged-out header shows Sign in without overflowing a phone screen", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  await expect(page.locator(".site-header").getByRole("link", { name: "Sign in" })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+  ).toBe(true);
+});
+
+test("a wrong password shows the sign-in message and is not counted as a lockout for good logins", async ({ page }) => {
+  const credentials = await signup(page);
+  await post(page.request, "/api/customer/auth", { action: "logout" });
+  await page.goto("/account/login");
+  await page.getByLabel("Email or username").fill(credentials.email);
+  await page.getByLabel("Password", { exact: true }).fill("definitely-wrong");
+  await page.getByRole("button", { name: "Sign in & continue" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /incorrect/ })).toBeVisible();
+  // Several good sign-ins in a row are never throttled.
+  for (let i = 0; i < 4; i++) {
+    await post(page.request, "/api/customer/auth", { action: "login", identifier: credentials.email, password: credentials.password });
+    await post(page.request, "/api/customer/auth", { action: "logout" });
+  }
 });

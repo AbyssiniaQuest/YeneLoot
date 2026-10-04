@@ -425,8 +425,12 @@ function PortalChatSession({
         process.env.NEXT_PUBLIC_SUPABASE_URL,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
       );
-      const channel = client
-        .channel(`order-chat-${id}`)
+      // New messages arrive through the row subscription (protected by the
+      // table's own RLS) and the polling fallback above. This channel carries
+      // no broadcasts, so it works whether or not the private channel below
+      // can be joined.
+      const rows = client
+        .channel(`order-rows-${id}`)
         .on(
           "postgres_changes",
           {
@@ -439,27 +443,51 @@ function PortalChatSession({
             if (row.data?.conversationId === id) void refresh();
           },
         )
-        .on("broadcast", { event: "new_message" }, ({ payload }) => {
-          if (payload && payload.conversationId === id) {
-            void refresh();
-          }
-        })
-        .on("broadcast", { event: "typing" }, ({ payload }) => {
-          if (payload && payload.userId !== data.actor.id) {
-            setTypingUser(payload.userName || "Support");
-            if (typingTimer.current) clearTimeout(typingTimer.current);
-            typingTimer.current = setTimeout(() => {
-              setTypingUser(null);
-            }, 3000);
-          }
-        })
         .subscribe((status) => {
           realtimeReady = status === "SUBSCRIBED";
         });
 
-      channelRef.current = channel;
+      // Typing and "new message" pings use a PRIVATE broadcast channel: the
+      // database only lets this conversation's customer and staff join or
+      // send (see the realtime.messages policies in the migration), so
+      // knowing a conversation id and the public key is not enough to spoof
+      // events. If it cannot be joined (policies not applied yet, network),
+      // typing indicators are simply absent and nothing else changes.
+      let cancelled = false;
+      let broadcast: ReturnType<typeof client.channel> | null = null;
+      void (async () => {
+        try {
+          await client.realtime.setAuth();
+        } catch {
+          /* subscribe below fails closed if there is no session */
+        }
+        if (cancelled) return;
+        broadcast = client
+          .channel(`order-chat-${id}`, { config: { private: true } })
+          .on("broadcast", { event: "new_message" }, ({ payload }) => {
+            if (payload && payload.conversationId === id) {
+              void refresh();
+            }
+          })
+          .on("broadcast", { event: "typing" }, ({ payload }) => {
+            if (payload && payload.userId !== data.actor.id) {
+              setTypingUser(payload.userName || "Support");
+              if (typingTimer.current) clearTimeout(typingTimer.current);
+              typingTimer.current = setTimeout(() => {
+                setTypingUser(null);
+              }, 3000);
+            }
+          })
+          .subscribe((status) => {
+            if (cancelled) return;
+            channelRef.current = status === "SUBSCRIBED" ? broadcast : null;
+          });
+      })();
+
       stop = () => {
-        void client.removeChannel(channel);
+        cancelled = true;
+        void client.removeChannel(rows);
+        if (broadcast) void client.removeChannel(broadcast);
         channelRef.current = null;
       };
     }

@@ -91,9 +91,11 @@ export async function POST(request: Request) {
     const admin = await requireAdmin(),
       actor: PortalActor = { kind: "ADMIN", id: admin.id, role: admin.role },
       input = schema.parse(await readJson(request));
+    // The delivery id is chosen here so the code is bound to its delivery.
+    const deliveryId = crypto.randomUUID();
     const encrypted =
       input.action === "delivery" && input.code
-        ? encryptDeliveryCode(input.code)
+        ? encryptDeliveryCode(input.code, deliveryId)
         : null;
     await mutateState((s) => {
       if (input.action === "review-payment") {
@@ -144,7 +146,11 @@ export async function POST(request: Request) {
       const c = conversationAccess(s, input.conversationId, actor),
         now = new Date().toISOString();
       if (input.action === "delivery") {
-        sendDelivery(s, c.id, actor, { ...input, codeEncrypted: encrypted });
+        sendDelivery(s, c.id, actor, {
+          ...input,
+          codeEncrypted: encrypted,
+          deliveryId,
+        });
         return;
       }
       if (input.action === "assign") {

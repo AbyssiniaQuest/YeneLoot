@@ -6,20 +6,29 @@ import { enrichStoredCatalogBatch } from "@/server/catalog-details";
 import { hasDueWorkerJob } from "@/server/worker-queue";
 import { mutateState } from "@/server/repository";
 import { cleanAbandonedSessions } from "@/lib/portal-workflow";
+import { pruneNotifications } from "@/server/notification-cleanup";
 import { syncStaleBots } from "@/server/epic/bot-sync";
+import { cleanupStaleUnverifiedAccounts } from "@/server/customer-auth";
+import { encryptStoredEpicCredentials } from "@/server/epic/credential-vault";
 export async function POST(request: Request) {
   const secret = process.env.PAYMENT_WORKER_SECRET,
     supplied =
       request.headers.get("authorization")?.replace(/^Bearer /, "") || "";
-  if (!secret || !sameSecret(secret, supplied))
+  // A missing/empty header is rejected before any comparison work.
+  if (!secret || !supplied || !sameSecret(secret, supplied))
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (new URL(request.url).searchParams.get("scheduled") === "1") {
     if (process.env.CATALOG_AUTO_SYNC === "true")
       await queueCatalogSync("system-worker", true);
+    // Idempotent; encrypts any Epic bot credentials still stored as plaintext
+    // before the bot sync below touches them. Never throws.
+    await encryptStoredEpicCredentials();
     await Promise.all([
       ensureShopFresh(),
       enrichStoredCatalogBatch(),
-      mutateState((s) => cleanAbandonedSessions(s, 2)),
+      mutateState((s) => cleanAbandonedSessions(s, 2), { gameIds: [] }),
+      pruneNotifications(),
+      cleanupStaleUnverifiedAccounts().catch((e) => console.error("[worker] stale account cleanup failed", e instanceof Error ? e.message : "unknown")),
       // Never let a slow Epic hold up payment verification below.
       Promise.race([
         syncStaleBots(),

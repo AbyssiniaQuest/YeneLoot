@@ -67,6 +67,38 @@ export function pickUsername(
   throw new Error("No username is available");
 }
 
+/**
+ * A readable username for a new email account: the email prefix, made unique
+ * with a numeric suffix when taken (never a random string).
+ */
+export function generateUsernameForEmail(
+  email: string | null | undefined,
+  isTaken: (username: string) => boolean,
+  random: (min: number, max: number) => number,
+  fullName?: string | null,
+) {
+  return pickUsername(usernameBase(email, fullName), isTaken, random);
+}
+
+/**
+ * Only in-app destinations may follow a sign-in round trip. Anything else
+ * falls back to the account overview.
+ */
+export function safeNext(value: string | null | undefined) {
+  return value &&
+    (/^\/(account|order|request)(\/|\?|$)/.test(value) ||
+      /^\/fortnite\/vbucks(?:\/[^/?#]+)?(?:\?.*)?$/.test(value)) &&
+    !/[\\\r\n]/.test(value)
+    ? value
+    : "/account";
+}
+
+const GENERATED_LOGIN_SUFFIX = "@accounts.yeneloot.invalid";
+/** True for the placeholder login address given to username-only accounts. */
+export function isGeneratedLoginEmail(email: string | null | undefined) {
+  return (email ?? "").toLowerCase().endsWith(GENERATED_LOGIN_SUFFIX);
+}
+
 /** Google's full name when present, otherwise the cleaned email prefix. */
 export function displayNameFor(
   fullName: string | null | undefined,

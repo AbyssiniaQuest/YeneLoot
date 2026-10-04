@@ -1,4 +1,8 @@
 import "server-only";
+import {
+  openAccountCredentials,
+  openCredential,
+} from "./credential-vault";
 
 export type EpicBotCredentials = {
   accountId: string;
@@ -113,37 +117,25 @@ export function getEpicBotCredentials(state?: {
       }
 
       const usable = state.sellerAccounts.filter((a) => !a.isDeleted);
-      const candidate =
-        usable.find(
-          (a) =>
-            a.isPrimary &&
-            a.isEnabled &&
-            (a.epicAccountId || a.accountReference) &&
-            a.deviceId &&
-            a.secret,
-        ) ||
-        usable.find(
-          (a) =>
-            a.isEnabled &&
-            (a.epicAccountId || a.accountReference) &&
-            a.deviceId &&
-            a.secret,
-        ) ||
-        usable.find(
-          (a) =>
-            (a.epicAccountId || a.accountReference) &&
-            a.deviceId &&
-            a.secret,
-        );
-
-      if (candidate?.deviceId && candidate.secret) {
+      const ready = (a: (typeof usable)[number]) =>
+        Boolean((a.epicAccountId || a.accountReference) && a.deviceId && a.secret);
+      // Stored credentials are ciphertext (or legacy plaintext before the
+      // backfill ran); they are decrypted here and nowhere else. A bot whose
+      // credentials cannot be decrypted is skipped, not used half-configured.
+      const ordered = [
+        ...usable.filter((a) => a.isPrimary && a.isEnabled && ready(a)),
+        ...usable.filter((a) => a.isEnabled && ready(a)),
+        ...usable.filter((a) => ready(a)),
+      ];
+      for (const candidate of ordered) {
+        const opened = openAccountCredentials(candidate);
+        if (!opened) continue;
         accountId = candidate.epicAccountId || candidate.accountReference || "";
-        deviceId = candidate.deviceId;
-        secret = candidate.secret;
+        deviceId = opened.deviceId;
+        secret = opened.secret;
         botUsername = candidate.displayName;
-        if (candidate.launcherAuth) {
-          savedLauncherAuth = candidate.launcherAuth;
-        }
+        if (opened.launcherAuth) savedLauncherAuth = opened.launcherAuth;
+        break;
       }
     }
   }
@@ -194,16 +186,13 @@ export async function getResolvedEpicBotCredentials(
         } catch {}
       }
       if (target) {
-        if (
-          (target.epicAccountId || target.accountReference) &&
-          target.deviceId &&
-          target.secret
-        ) {
+        const opened = openAccountCredentials(target);
+        if ((target.epicAccountId || target.accountReference) && opened) {
           return {
             accountId: target.epicAccountId || target.accountReference || "",
-            deviceId: target.deviceId,
-            secret: target.secret,
-            launcherAuth: target.launcherAuth || DEFAULT_LAUNCHER_AUTH,
+            deviceId: opened.deviceId,
+            secret: opened.secret,
+            launcherAuth: opened.launcherAuth || DEFAULT_LAUNCHER_AUTH,
             botUsername: target.displayName,
             isConfigured: true,
           };
@@ -212,9 +201,11 @@ export async function getResolvedEpicBotCredentials(
         // DO NOT fall back to another bot's credentials, as that causes 403 token permission mismatch!
         return {
           accountId: target.epicAccountId || target.accountReference || "",
-          deviceId: target.deviceId || "",
-          secret: target.secret || "",
-          launcherAuth: target.launcherAuth || DEFAULT_LAUNCHER_AUTH,
+          deviceId: "",
+          secret: "",
+          launcherAuth:
+            openCredential(target.launcherAuth, "launcherAuth") ||
+            DEFAULT_LAUNCHER_AUTH,
           botUsername: target.displayName,
           isConfigured: false,
         };
@@ -713,3 +704,33 @@ export async function fetchEpicAccountDisplayName(
   return accountId;
 }
 
+
+/**
+ * Asks Epic to delete a device auth (the credential the bot logs in with), so
+ * a removed or disconnected bot's stored secret stops working even if a copy
+ * of it exists somewhere. Best effort: never throws.
+ * DELETE /account/api/public/account/{accountId}/deviceAuth/{deviceId}
+ */
+export async function revokeEpicDeviceAuth(
+  accountId: string,
+  deviceId: string,
+  accessToken: string,
+  timeoutMs = 5000,
+): Promise<boolean> {
+  try {
+    if (!accountId || !deviceId || !accessToken) return false;
+    const response = await fetch(
+      `https://account-public-service-prod.ol.epicgames.com/account/api/public/account/${encodeURIComponent(accountId)}/deviceAuth/${encodeURIComponent(deviceId)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+    );
+    // 204 deleted; 404 means Epic already forgot it.
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
+}

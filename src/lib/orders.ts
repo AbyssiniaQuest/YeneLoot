@@ -543,7 +543,7 @@ export function updateOrder(
     order.status = "PAYMENT_REVIEW";
   }
   if (input.action === "verify-friendship") {
-    verifyFriendship(state, order, now);
+    verifyFriendship(state, order, now, { note: input.note });
     rememberFriendship(state, order, admin.id, now);
   }
   if (input.action === "record-friendship") {

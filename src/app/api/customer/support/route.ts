@@ -4,10 +4,12 @@ import { requireCustomer } from "@/server/customer-auth";
 import { consumeRateLimit, mutateState } from "@/server/repository";
 import { newSupportConversation } from "@/lib/portal-workflow";
 import { apiError, readJson } from "@/server/http";
+import { limitRequest, rateLimitResponse } from "@/server/route-limits";
 export async function POST(request: Request) {
   try {
     assertOrigin(request);
     const customer = await requireCustomer();
+    await limitRequest(request, { key: "support-ip", perIp: [30, 3600] });
     await consumeRateLimit(`support:${customer.id}`, 5, 3600000);
     const input = z
       .object({
@@ -34,6 +36,6 @@ export async function POST(request: Request) {
     );
     return Response.json({ id: c.id });
   } catch (error) {
-    return apiError(error);
+    return rateLimitResponse(error) ?? apiError(error);
   }
 }

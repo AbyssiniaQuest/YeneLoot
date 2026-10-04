@@ -45,7 +45,9 @@ export const sellerSchema = z
     displayName: username,
     accountReference: short.nullable(),
     region: z.string().trim().toUpperCase().max(10).nullable(),
-    notes: text.nullable(),
+    // Accepted for compatibility but ignored: `notes` holds bot credentials
+    // in the hosted database, so the server always keeps the stored value.
+    notes: text.nullable().optional(),
     isEnabled: z.boolean(),
     isActive: z.boolean(),
     isPrimary: z.boolean(),
@@ -60,9 +62,11 @@ export const sellerSchema = z
     lastCheckedAt: z.iso.datetime({ offset: true }).nullable(),
     acceptNewOrders: z.boolean(),
     epicAccountId: short.nullable().optional(),
-    deviceId: short.nullable().optional(),
-    secret: text.nullable().optional(),
-    launcherAuth: text.nullable().optional(),
+    // deviceId / secret / launcherAuth are deliberately NOT accepted here:
+    // credentials are only written by the Epic login flow (encrypted) and
+    // this generic route (and its audit log) must never carry them.
+    // Computed flag from the admin page; ignored on save.
+    hasCredentials: z.boolean().optional(),
     vbucksBalance: z.number().int().nonnegative().nullable().optional(),
     vbucksSyncedAt: z.iso.datetime({ offset: true }).nullable().optional(),
     availableSlots: z.number().int().min(0).max(5).nullable().optional(),

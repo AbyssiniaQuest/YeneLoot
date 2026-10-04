@@ -3,10 +3,13 @@ import { assertOrigin } from "@/server/auth";
 import { requireCustomer, customerUsername } from "@/server/customer-auth";
 import { mutateState } from "@/server/repository";
 import { apiError, readJson } from "@/server/http";
+import { limitRequest, rateLimitResponse } from "@/server/route-limits";
+import { FieldError } from "@/lib/app-errors";
 export async function POST(request: Request) {
   try {
     assertOrigin(request);
     const profile = await requireCustomer();
+    await limitRequest(request, { key: "profile", userId: profile.id, perUser: [30, 600], perIp: [120, 600] });
     const input = z
       .object({
         username: customerUsername,
@@ -33,7 +36,7 @@ export async function POST(request: Request) {
           (p) => p.id !== profile.id && p.username === input.username,
         )
       )
-        throw new Error("That username is unavailable");
+        throw new FieldError("username", "That username is unavailable");
       if (
         new Set(input.gamingAccounts.map((a) => a.platformId)).size !==
           input.gamingAccounts.length ||
@@ -53,6 +56,6 @@ export async function POST(request: Request) {
     });
     return Response.json({ ok: true });
   } catch (error) {
-    return apiError(error);
+    return rateLimitResponse(error) ?? apiError(error);
   }
 }

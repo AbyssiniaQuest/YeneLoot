@@ -2,10 +2,10 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import {
+  createHash,
   createHmac,
   randomBytes,
   timingSafeEqual,
-  scryptSync,
 } from "node:crypto";
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -45,9 +45,13 @@ export function sessionSecret() {
 }
 export const sign = (payload: string) =>
   createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+// Constant-time comparison of two secrets. Both sides are hashed first so the
+// buffers always have the same length (timingSafeEqual requires it and a
+// length difference must not leak), which costs microseconds, unlike a
+// password hash: this runs on unauthenticated requests.
 export function sameSecret(a: string, b: string) {
-  const av = scryptSync(a, "yeneloot-compare", 32),
-    bv = scryptSync(b, "yeneloot-compare", 32);
+  const av = createHash("sha256").update(a, "utf8").digest(),
+    bv = createHash("sha256").update(b, "utf8").digest();
   return timingSafeEqual(av, bv);
 }
 export async function authClient() {

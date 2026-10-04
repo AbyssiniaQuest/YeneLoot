@@ -3,7 +3,6 @@ import { currentCustomer } from "@/server/customer-auth";
 import { attachOrder } from "@/lib/portal-workflow";
 import { assertOrigin, sign } from "@/server/auth";
 import {
-  consumeRateLimit,
   isDemo,
   mutateState,
   readOperationalState,
@@ -13,6 +12,7 @@ import { activeSaleEndsAtMs, giftWaitHours } from "@/lib/gift-schedule";
 import { liveGiftFacts } from "@/server/gift-facts";
 import { checkoutSchema } from "@/lib/validation";
 import { apiError, readJson } from "@/server/http";
+import { limitRequest, rateLimitResponse } from "@/server/route-limits";
 import {
   verifyCheckoutPrices,
   applyVerifiedPrices,
@@ -22,12 +22,16 @@ export async function POST(request: Request) {
   try {
     assertOrigin(request);
     const input = checkoutSchema.parse(await readJson(request));
-    await consumeRateLimit("orders-global", 100, 60000);
-    await consumeRateLimit(
-      `orders:${(input.telegramUsername || input.epicUsername).toLowerCase()}`,
-      5,
-      600000,
-    );
+    // Per address (generous: many customers share one carrier address), then
+    // per typed name AND address, then a site-wide circuit breaker far above
+    // normal traffic. A typed name alone never blocks anyone.
+    await limitRequest(request, {
+      key: "orders",
+      perIp: [60, 600],
+      subject: (input.telegramUsername || input.epicUsername).toLowerCase(),
+      perSubject: [5, 600],
+      global: [600, 60],
+    });
     const token = sign(`order:${input.idempotencyKey}`);
     const customer = await currentCustomer();
     const verified = await verifyCheckoutPrices(
@@ -61,7 +65,9 @@ export async function POST(request: Request) {
     }, { gameIds: input.orderType === "GAME" ? [input.productId] : [] });
     (await cookies()).set(`yl-order-${order.id}`, token, {
       httpOnly: true,
-      sameSite: "strict",
+      // Lax, not strict: the cookie must arrive on the redirect back from
+      // Google or an email link, or the guest order cannot be claimed.
+      sameSite: "lax",
       secure: !isDemo(),
       path: "/",
       maxAge: 86400 * 30,
@@ -78,6 +84,6 @@ export async function POST(request: Request) {
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    return apiError(error);
+    return rateLimitResponse(error) ?? apiError(error);
   }
 }

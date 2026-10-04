@@ -14,6 +14,8 @@ import {
   removeUnsentImage,
 } from "@/server/private-delivery";
 import { apiError, readUploadForm } from "@/server/http";
+import { limitRequest, rateLimitResponse } from "@/server/route-limits";
+import { assertChatImageQuota } from "@/lib/chat-quota";
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -21,6 +23,9 @@ export async function POST(
   let storagePath: string | null = null;
   try {
     assertOrigin(request);
+    // Per address (generous, customers share addresses) before any work is
+    // done; the per-person cap below is the tighter one.
+    await limitRequest(request, { key: "chat-ip", perIp: [300, 60] });
     const actor = await portalActor(
         new URL(request.url).searchParams.get("staff") === "1",
       ),
@@ -50,6 +55,9 @@ export async function POST(
     let image: Awaited<ReturnType<typeof validateChatImage>> | null = null;
     if (file instanceof File && file.size) {
       image = await validateChatImage(file);
+      // Storage quotas (per conversation, per person per day), before the
+      // file is stored. Checked again inside the transaction below.
+      assertChatImageQuota(s.chatAttachments, id, actor.id, image.bytes.length);
       storagePath = `${id}/${attachmentId}.webp`;
       await savePrivateImage(storagePath, image.bytes);
     }
@@ -61,6 +69,13 @@ export async function POST(
           m.clientMessageId === clientMessageId,
       );
       if (duplicate) return { id: duplicate.id, stored: false };
+      if (image)
+        assertChatImageQuota(
+          state.chatAttachments,
+          id,
+          actor.id,
+          image.bytes.length,
+        );
       const message = sendMessage(
         state,
         id,
@@ -86,11 +101,12 @@ export async function POST(
           createdAt: new Date().toISOString(),
         });
       return { id: message.id, stored: Boolean(image && storagePath) };
-    });
+      // Chat messages never touch games or prices: skip the games catalog.
+    }, { gameIds: [] });
     if (storagePath && !result.stored) await removeUnsentImage(storagePath);
     return Response.json({ id: result.id }, { status: 201 });
   } catch (error) {
     if (storagePath) await removeUnsentImage(storagePath);
-    return apiError(error);
+    return rateLimitResponse(error) ?? apiError(error);
   }
 }

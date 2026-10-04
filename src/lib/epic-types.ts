@@ -34,6 +34,11 @@ export type SellerEpicAccount = Base & {
   deviceId?: string | null;
   secret?: string | null;
   launcherAuth?: string | null;
+  /**
+   * Computed for browser/API output only (never stored): true when the bot has
+   * device credentials. Credentials themselves are server-only.
+   */
+  hasCredentials?: boolean;
   vbucksBalance?: number | null;
   vbucksSyncedAt?: string | null;
   availableSlots?: number | null;

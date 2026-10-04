@@ -14,6 +14,7 @@ import { currentAdmin } from "@/server/auth";
 import { readOperationalState as readState, serviceClient, supabaseConfigured } from "@/server/repository";
 import { hasPermission, type Permission } from "@/lib/permissions";
 import { calculateAnalytics } from "@/lib/business";
+import { redactStateForClient, scrubCredentialJson } from "@/lib/epic-accounts";
 import { etb } from "@/lib/utils";
 import type { Game } from "@/lib/types";
 import {
@@ -59,7 +60,10 @@ export default async function AdminSection({
         <p>Your role does not have permission to open this section.</p>
       </div>
     );
-  const state = await readState();
+  // Bot credentials (and `notes`, which holds them) never reach a component
+  // that could serialize them to the browser. This is also a copy, so the
+  // page edits below never touch the repository's shared cached state.
+  const state = redactStateForClient(await readState());
   const page=Math.max(1,Math.floor(Number(q.page))||1);
   let catalogTotal:number|undefined;
   if(supabaseConfigured() && (section==="catalog" || section==="pricing")) {
@@ -101,7 +105,13 @@ export default async function AdminSection({
         attention={attention}
       />
     );
-  if (section === "epic-accounts") return <EpicAccountsAdmin state={state} />;
+  if (section === "epic-accounts")
+    return (
+      <EpicAccountsAdmin
+        state={state}
+        canManageBots={hasPermission(admin.role, "bots")}
+      />
+    );
   if (section === "pricing") return <PricingAdmin state={state} />;
   if (section === "fortnite")
     return <FortniteAdmin state={state} query={q.q} page={page} nowMs={Date.now()} />;
@@ -145,7 +155,17 @@ export default async function AdminSection({
                         <summary>View before / after</summary>
                         <pre className="audit-json">
                           {JSON.stringify(
-                            { before: a.beforeJson, after: a.afterJson },
+                            {
+                              // Older entries may hold bot credentials.
+                              before:
+                                a.entityType === "sellerAccounts"
+                                  ? scrubCredentialJson(a.beforeJson)
+                                  : a.beforeJson,
+                              after:
+                                a.entityType === "sellerAccounts"
+                                  ? scrubCredentialJson(a.afterJson)
+                                  : a.afterJson,
+                            },
                             null,
                             2,
                           )}

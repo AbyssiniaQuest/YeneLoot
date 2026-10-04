@@ -818,6 +818,8 @@ export function sendDelivery(
     title: string;
     instructions: string;
     codeEncrypted: string | null;
+    /** Chosen by the caller when the code is encrypted against this id. */
+    deliveryId?: string;
     attachmentId?: string | null;
     deliveryType: OrderDelivery["deliveryType"];
     clientMessageId: string;
@@ -866,7 +868,7 @@ export function sendDelivery(
   );
   message.messageType = "DELIVERY";
   const delivery: OrderDelivery = {
-    id: id(),
+    id: input.deliveryId || id(),
     orderId: order.id,
     conversationId: c.id,
     messageId: message.id,

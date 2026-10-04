@@ -29,6 +29,7 @@ import {
   type BotFriendshipDetail,
 } from "./gaming-identities";
 import { etb } from "@/lib/utils";
+import { fetchJson } from "@/lib/client-fetch";
 import { Button } from "./ui/button";
 import { useCart } from "./cart";
 export { CopyButton } from "./copyable-value";
@@ -213,18 +214,18 @@ export function CheckoutForm({
         giftConfirmed: friendshipStatus === "ELIGIBLE" ? true : giftConfirmed,
         acceptedPolicy: needsRegionConfirmation ? accepted : true,
       };
-      const response = await fetch(
-        cartLines ? "/api/requests" : "/api/orders",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            cartLines ? { lines: cartLines, customer } : customer,
-          ),
-        },
-      );
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
+      // fetchJson turns offline, timeout and non-JSON failures into friendly text.
+      const { response, data } = await fetchJson<{
+        error?: string;
+        nextUrl: string;
+      }>(cartLines ? "/api/requests" : "/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          cartLines ? { lines: cartLines, customer } : customer,
+        ),
+      });
+      if (!response.ok) throw new Error(data.error || "Order could not be created");
       try {
         sessionStorage.removeItem(draftStorageKey);
       } catch {}
@@ -540,7 +541,9 @@ export function PaymentReferenceForm({
         setBusy(true);
         const data = new FormData(e.currentTarget);
         try {
-          const response = await fetch(`/api/orders/${orderId}/payment`, {
+          const { response, data: result } = await fetchJson<{
+            error?: string;
+          }>(`/api/orders/${orderId}/payment`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -548,8 +551,7 @@ export function PaymentReferenceForm({
               paymentMethodId: data.get("paymentMethodId"),
             }),
           });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error);
+          if (!response.ok) throw new Error(result.error || "Submission failed");
           setDone(true);
           toast.success("Payment submitted for review");
         } catch (error) {

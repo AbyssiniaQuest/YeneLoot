@@ -155,6 +155,8 @@ interface AccountDetailDrawerProps {
   onStatusToggled: (accountId: string, newStatus: "ACTIVE" | "PAUSED") => void;
   onVisibilityToggled?: (accountId: string, isHidden: boolean) => void;
   onAccountRemoved?: (accountId: string) => void;
+  /** Hiding, removing and adding bots need the `bots` permission (super admins). */
+  canManageBots?: boolean;
 }
 
 export function AccountDetailDrawer({
@@ -167,6 +169,7 @@ export function AccountDetailDrawer({
   onStatusToggled,
   onVisibilityToggled,
   onAccountRemoved,
+  canManageBots = true,
 }: AccountDetailDrawerProps) {
   const router = useRouter();
   const [syncingAll, setSyncingAll] = useState(false);
@@ -986,6 +989,7 @@ export function AccountDetailDrawer({
                   )}
                 </button>
 
+                {canManageBots && (
                 <button
                   type="button"
                   disabled={togglingVisibility}
@@ -1023,9 +1027,11 @@ export function AccountDetailDrawer({
                     </>
                   )}
                 </button>
+                )}
               </div>
 
               {/* Danger Zone */}
+              {canManageBots && (
               <div
                 style={{
                   marginTop: "8px",
@@ -1108,6 +1114,7 @@ export function AccountDetailDrawer({
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
         </DialogPrimitive.Content>
@@ -1116,7 +1123,13 @@ export function AccountDetailDrawer({
   );
 }
 
-export function EpicAccountsExecutiveTable({ state }: { state: State }) {
+export function EpicAccountsExecutiveTable({
+  state,
+  canManageBots = true,
+}: {
+  state: State;
+  canManageBots?: boolean;
+}) {
   const router = useRouter();
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
     null,
@@ -1401,7 +1414,9 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             and track rolling 24-hour gifting quotas.
           </p>
         </div>
-        <AddEpicAccountModal onAccountAdded={handleAccountAdded} />
+        {canManageBots && (
+          <AddEpicAccountModal onAccountAdded={handleAccountAdded} />
+        )}
       </div>
 
       {/* Executive Compact Table */}
@@ -1682,8 +1697,23 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                             ? "● Connected"
                             : "● Paused"}
                       </span>
+                      {a.hasCredentials === false && (
+                        <span
+                          title="No device credentials are stored for this account. Reconnect it with + Add Epic Account."
+                          style={{
+                            fontSize: "0.72rem",
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            color: "#fbbf24",
+                            border: "1px solid rgba(245, 158, 11, 0.4)",
+                          }}
+                        >
+                          Needs login
+                        </span>
+                      )}
 
                       {/* Individual Hide / Unhide Icon Button */}
+                      {canManageBots && (
                       <button
                         type="button"
                         disabled={togglingVisibilityId === a.id}
@@ -1716,6 +1746,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                       >
                         {a.isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
+                      )}
 
                       {/* Sync Button */}
                       <button
@@ -1742,6 +1773,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                       </button>
 
                       {/* Individual Remove Icon Button */}
+                      {canManageBots && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1760,6 +1792,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
                       >
                         <Trash2 size={14} />
                       </button>
+                      )}
 
                       {/* Details Link */}
                       <span
@@ -1791,7 +1824,9 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
             <p style={{ margin: "0 0 12px", fontSize: "0.95rem" }}>
               No Epic accounts connected yet.
             </p>
-            <AddEpicAccountModal onAccountAdded={handleAccountAdded} />
+            {canManageBots && (
+              <AddEpicAccountModal onAccountAdded={handleAccountAdded} />
+            )}
           </div>
         )}
       </div>
@@ -1809,6 +1844,7 @@ export function EpicAccountsExecutiveTable({ state }: { state: State }) {
         onStatusToggled={handleStatusToggled}
         onVisibilityToggled={handleVisibilityToggled}
         onAccountRemoved={handleAccountRemoved}
+        canManageBots={canManageBots}
       />
 
       {/* Remove Account Confirmation Dialog */}

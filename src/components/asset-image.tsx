@@ -25,7 +25,7 @@ export default function AssetImage(props: ImageProps) {
   try {
     if (src.startsWith("https://")) {
       const host = new URL(src).hostname;
-      direct ||= !optimizedHosts.has(host) && !host.endsWith(".supabase.co");
+      direct ||= !optimizedHosts.has(host);
     }
   } catch {
     invalid = true;
