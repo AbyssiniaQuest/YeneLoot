@@ -8,6 +8,7 @@ import type {
   OrderDelivery,
 } from "./portal-types";
 import { hasPermission, type Permission } from "./permissions";
+import { canEditReference } from "./payment-edit";
 import { activeFriendship, orderRequirements } from "./epic-workflow";
 import { availabilityApproved, renewExpiredApproval } from "./manual-workflow";
 import {
@@ -518,24 +519,61 @@ export function submitPayment(
   const used = s.paymentVerifications.find(
     (v) => v.provider === provider && v.transactionReference === normalized,
   );
+  // References of this payment that are still open (not failed or rejected).
+  const live = s.paymentVerifications.filter(
+    (v) => v.groupKey === group.key && !["FAILED", "REJECTED"].includes(v.status),
+  );
   if (used) {
-    if (used.customerId === customerId && used.groupKey === group.key)
+    if (used.customerId === customerId && used.groupKey === group.key) {
+      // Typing a reference that was already replaced would silently keep the
+      // newer one, so say so instead.
+      if (live.length && ["FAILED", "REJECTED"].includes(used.status))
+        throw new Error(
+          "You already entered this reference and replaced it. Check your receipt and enter the correct reference.",
+        );
       return used;
+    }
     throw new Error(
       "DUPLICATE_REFERENCE: This transaction reference has already been used for another order.",
     );
   }
   if (group.orders.some((o) => o.paymentStatus === "VERIFIED"))
     throw new Error("Payment is already verified");
-  if (
-    s.paymentVerifications.some(
-      (v) =>
-        v.groupKey === group.key && !["FAILED", "REJECTED"].includes(v.status),
-    )
-  )
-    throw new Error(
-      "A payment is already under review. Contact support before submitting another reference.",
-    );
+  if (live.length) {
+    // A reference that is still waiting for a person can be corrected by the
+    // customer who entered it. Anything else (an automatic check in progress,
+    // an automatic verification, a verified payment) stays locked.
+    if (!live.every((v) => v.customerId === customerId && canEditReference(v.status)))
+      throw new Error(
+        "A payment is already under review. Contact support before submitting another reference.",
+      );
+    const correctedAt = stamp();
+    for (const old of live) {
+      paymentTransition(
+        s,
+        old,
+        "REJECTED",
+        customerId,
+        "CUSTOMER",
+        "Customer corrected the transaction reference",
+      );
+      for (const job of s.paymentJobs.filter((j) => j.verificationId === old.id)) {
+        job.status = "DONE";
+        job.leaseToken = null;
+        job.leaseUntil = null;
+        job.updatedAt = correctedAt;
+      }
+      for (const o of group.orders) {
+        const c = s.conversations.find((item) => item.orderId === o.id);
+        if (c)
+          systemMessage(
+            s,
+            c,
+            `The customer corrected the payment reference from ${old.transactionReference} to ${normalized}.`,
+          );
+      }
+    }
+  }
   const now = stamp();
   const verification: PaymentVerification = {
     id: id(),

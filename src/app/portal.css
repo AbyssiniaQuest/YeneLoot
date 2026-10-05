@@ -1686,6 +1686,35 @@
   color: #70777f;
   margin-top: 2px;
 }
+.manual-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.manual-review-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.manual-review-edit {
+  flex: 1 1 100%;
+}
+.manual-review-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.manual-review-screenshot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #26292c;
+}
+.manual-review-screenshot small {
+  color: #a1a5ab;
+}
 
 /* ==========================================================================
    Portal Chat Actions & Support Channels

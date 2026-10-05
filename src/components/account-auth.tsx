@@ -80,6 +80,47 @@ export function AccountAuth({
   useEffect(() => {
     if (view === "verify" || view === "recover") headingRef.current?.focus();
   }, [view]);
+  // Waiting for the email link: when it is opened in this browser the customer
+  // is signed in, so carry on to where they were without another tap.
+  const waitingForEmail = view === "verify" || (unverified && !!pending);
+  useEffect(() => {
+    if (!waitingForEmail) return;
+    let stopped = false,
+      inFlight = false;
+    const started = Date.now();
+    const check = async () => {
+      if (
+        stopped ||
+        inFlight ||
+        document.visibilityState !== "visible" ||
+        Date.now() - started > 20 * 60_000
+      )
+        return;
+      inFlight = true;
+      try {
+        const result = await portalPost("/api/customer/auth", {
+          action: "status",
+          next,
+        });
+        if (!stopped && typeof result.next === "string") {
+          stopped = true;
+          router.push(result.next);
+          router.refresh();
+        }
+      } catch {
+        // Quietly try again on the next tick.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = setInterval(() => void check(), 5000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [waitingForEmail, next, router]);
   // Bring a new error or confirmation into view and move focus to it.
   useEffect(() => {
     const el = error ? errorRef.current : message ? messageRef.current : null;
@@ -143,6 +184,7 @@ export function AccountAuth({
       const result = await portalPost("/api/customer/auth", {
         action: "resend",
         identifier: pending,
+        next,
       });
       setMessage(result.message);
       setCooldown(RESEND_COOLDOWN_SECONDS);
@@ -510,7 +552,7 @@ export function AccountAuth({
                 name="password"
                 label="Password"
                 hint={PASSWORD_RULE_TEXT}
-                autoComplete="new-password"
+                autoComplete="current-password"
                 enterKeyHint="go"
                 minLength={MIN_PASSWORD_LENGTH}
                 maxLength={128}
@@ -559,7 +601,7 @@ export function AccountAuth({
                 name="password"
                 label="Password"
                 hint={PASSWORD_RULE_TEXT}
-                autoComplete="new-password"
+                autoComplete="current-password"
                 enterKeyHint="go"
                 minLength={MIN_PASSWORD_LENGTH}
                 maxLength={128}

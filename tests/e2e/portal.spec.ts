@@ -672,3 +672,62 @@ test("a wrong password shows the sign-in message and is not counted as a lockout
     await post(page.request, "/api/customer/auth", { action: "logout" });
   }
 });
+test("the sign-in status check only answers for a signed-in browser and keeps destinations safe", async ({ page }) => {
+  const before = await post(page.request, "/api/customer/auth", { action: "status", next: "/account/orders" });
+  expect(before.next).toBeNull();
+  await signup(page);
+  const after = await post(page.request, "/api/customer/auth", { action: "status", next: "/account/orders" });
+  expect(after.next).toBe("/account/orders");
+  // Anything outside the allowed in-app destinations falls back to the account page.
+  const unsafe = await post(page.request, "/api/customer/auth", { action: "status", next: "https://evil.example/steal" });
+  expect(unsafe.next).toBe("/account");
+});
+test("a customer can correct a payment reference and send an optional screenshot to the admin chat", async ({ page, browser }) => {
+  test.setTimeout(120000);
+  await signup(page);
+  await page.goto("/games/cyberpunk-2077");
+  await page.getByRole("link", { name: "Buy now", exact: true }).first().click();
+  const id = await confirmCheckout(page);
+  const paymentUrl = `/api/customer/orders/${id}/payment`;
+  const chatId = (await (await page.request.get(paymentUrl)).json()).conversationId;
+  // The phone-dialer shortcut is gone from the payment page.
+  await expect(page.getByRole("link", { name: /Dial \*127#/ })).toHaveCount(0);
+  const wrong = `QA-${crypto.randomUUID()}`.toUpperCase();
+  await page.getByLabel("Transaction reference").fill(wrong);
+  await page.getByRole("button", { name: /Submit reference/ }).click();
+  await expect(page.getByRole("heading", { name: /Waiting for Manual Review/ })).toBeVisible();
+  await expect(page.getByText(wrong, { exact: true }).first()).toBeVisible();
+  // Edit the reference.
+  const right = `QA-${crypto.randomUUID()}`.toUpperCase();
+  await page.getByRole("button", { name: "Edit reference" }).click();
+  await page.getByLabel("Correct transaction reference").fill(right);
+  await page.getByRole("button", { name: "Save reference" }).click();
+  await expect(page.getByText(right, { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(wrong, { exact: true })).toHaveCount(0);
+  const view = await (await page.request.get(paymentUrl)).json();
+  expect(view.verification.reference).toBe(right);
+  // Optional screenshot, sent into the order chat.
+  const png = await sharp({
+    create: { width: 48, height: 48, channels: 3, background: "#ffffff" },
+  }).png().toBuffer();
+  await page.getByLabel("Payment screenshot").setInputFiles({
+    name: "receipt.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await page.getByRole("button", { name: "Send screenshot to our team" }).click();
+  await expect(page.getByText("Screenshot sent to our team.")).toBeVisible();
+  const chat = await (await page.request.get(`/api/conversations/${chatId}`)).json();
+  const sent = chat.messages.find((m: { messageType: string }) => m.messageType === "IMAGE");
+  expect(sent.body).toBe(`Payment screenshot for reference ${right}`);
+  expect(sent.attachments).toHaveLength(1);
+  // The admin sees it in the same chat.
+  const adminContext = await browser.newContext(),
+    admin = await adminContext.newPage();
+  await adminLogin(admin);
+  await admin.goto(`/admin/chats/${chatId}`);
+  await expect(
+    admin.getByRole("log", { name: "Conversation messages" }).getByText(`Payment screenshot for reference ${right}`),
+  ).toBeVisible();
+  await adminContext.close();
+});

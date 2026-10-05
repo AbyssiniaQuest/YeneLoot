@@ -7,6 +7,8 @@ import {
   logoutCustomer,
   safeNext,
   requireCustomer,
+  currentCustomer,
+  resolveAuthDestination,
   changeCustomerPassword,
   rememberAuthRedirect,
   resendVerificationEmail,
@@ -62,6 +64,7 @@ export async function POST(request: Request) {
           "change-signup-email",
           "add-email",
           "resend-email",
+          "status",
         ]),
         // Email or username for login/recovery/resend; a username for sign-up.
         identifier: z.string().max(254).optional(),
@@ -140,7 +143,22 @@ export async function POST(request: Request) {
       }
       return Response.json({ next }, { headers: noStore });
     }
+    // The "Check your inbox" screen asks this while it waits: once the email
+    // link has been opened in this browser the customer is signed in, and the
+    // screen carries on to where they were. No session means no lookup at all.
+    if (input.action === "status") {
+      const customer = await currentCustomer();
+      return Response.json(
+        {
+          next: customer ? await resolveAuthDestination(next, customer) : null,
+        },
+        { headers: noStore },
+      );
+    }
     if (input.action === "resend") {
+      // Remember where the customer was, so a sign-in that stopped at "email
+      // not verified" also continues there once the new link is opened.
+      await rememberAuthRedirect(next, 86400);
       await takeHits([
         {
           key: key("resend", identifier || ip),

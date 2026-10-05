@@ -1,13 +1,14 @@
 "use client";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clock, Phone, AlertTriangle, XCircle, CheckCircle2, MessageSquare } from "lucide-react";
+import { Clock, AlertTriangle, XCircle, CheckCircle2, MessageSquare, Pencil, ImagePlus } from "lucide-react";
 import type { PaymentView } from "@/server/portal-view";
 import { etb, label } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { CopyButton } from "./copyable-value";
 import { portalPost } from "./portal-account";
+import { canEditReference } from "@/lib/payment-edit";
 import {
   Dialog,
   DialogContent,
@@ -180,10 +181,16 @@ export function PortalPayment({
     }
   };
 
-  const isTelebirr =
-    method?.name.toLowerCase().includes("telebirr") ||
-    method?.accountIdentifier.startsWith("09") ||
-    method?.instructions.includes("*127");
+  // A corrected reference can be matched automatically right away.
+  const afterReferenceEdit = (res: PaymentView) => {
+    setData(res);
+    if (
+      res.verification?.status === "AUTO_VERIFIED_AWAITING_ADMIN" ||
+      res.order?.paymentStatus === "AUTO_VERIFIED_AWAITING_ADMIN" ||
+      res.order?.paymentStatus === "VERIFIED"
+    )
+      router.push(`/orders/${res.order.id}`);
+  };
 
   return (
     <div className="portal-payment">
@@ -357,9 +364,24 @@ export function PortalPayment({
                 <MessageSquare size={16} />
                 <span>Go to Order Chat</span>
               </Link>
+              {canEditReference(data.verification?.status) && data.verification && (
+                <ReferenceEditor
+                  endpoint={endpoint}
+                  methodId={data.paymentSession?.methodId || methodId}
+                  current={data.verification.reference}
+                  onUpdated={afterReferenceEdit}
+                />
+              )}
             </div>
+            {data.chatOpen && data.conversationId && data.verification && (
+              <ScreenshotUpload
+                conversationId={data.conversationId}
+                reference={data.verification.reference}
+                chatHref={`/orders/${data.order.id}`}
+              />
+            )}
             <small className="manual-review-hint">
-              You can upload your receipt screenshot and speak with support in the order chat while waiting.
+              You can also speak with support in the order chat while waiting.
             </small>
           </div>
         ) : data.verification ? (
@@ -388,6 +410,14 @@ export function PortalPayment({
                 ? "Your fulfillment conversations are now open."
                 : "Your reference is saved. Our staff will confirm your funds shortly."}
             </p>
+            {canEditReference(data.verification.status) && (
+              <ReferenceEditor
+                endpoint={endpoint}
+                methodId={data.paymentSession?.methodId || methodId}
+                current={data.verification.reference}
+                onUpdated={afterReferenceEdit}
+              />
+            )}
           </div>
         ) : null}
 
@@ -480,16 +510,6 @@ export function PortalPayment({
                       }
                       label="Copy account"
                     />
-                    {isTelebirr && (
-                      <a
-                        href="tel:*127%23"
-                        className="button button-outline telebirr-ussd-btn"
-                        title="Dial Telebirr USSD on your phone"
-                      >
-                        <Phone size={14} />
-                        Dial *127#
-                      </a>
-                    )}
                   </div>
                   <p className="preserve-lines">
                     {(data.paymentSession?.methodId === methodId
@@ -611,6 +631,204 @@ export function PortalPayment({
           Need help before paying? Contact support
         </Link>
       </section>
+    </div>
+  );
+}
+
+/** Lets the customer fix a mistyped reference while it still waits for a person. */
+function ReferenceEditor({
+  endpoint,
+  methodId,
+  current,
+  onUpdated,
+}: {
+  endpoint: string;
+  methodId: string;
+  current: string;
+  onUpdated: (view: PaymentView) => void;
+}) {
+  const [open, setOpen] = useState(false),
+    [value, setValue] = useState(current),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="button button-outline manual-review-edit-btn"
+        onClick={() => {
+          setValue(current);
+          setError("");
+          setOpen(true);
+        }}
+      >
+        <Pencil size={14} />
+        <span>Edit reference</span>
+      </button>
+    );
+  return (
+    <form
+      className="form-stack manual-review-edit"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const next = value.trim().toUpperCase();
+        if (next.length < 3) {
+          setError("Please enter a valid transaction reference.");
+          return;
+        }
+        if (next === current) {
+          setOpen(false);
+          return;
+        }
+        setBusy(true);
+        setError("");
+        try {
+          const res = await portalPost(endpoint, {
+            paymentMethodId: methodId,
+            reference: next,
+          });
+          setOpen(false);
+          onUpdated(res as PaymentView);
+        } catch (cause) {
+          setError(
+            cause instanceof Error ? cause.message : "Could not update the reference",
+          );
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label>
+        Correct transaction reference
+        <input
+          name="reference"
+          value={value}
+          onChange={(e) => setValue(e.target.value.toUpperCase())}
+          required
+          minLength={3}
+          maxLength={100}
+          autoComplete="off"
+          style={{ textTransform: "uppercase" }}
+        />
+      </label>
+      <div className="manual-review-edit-actions">
+        <Button type="submit" loading={busy} disabled={busy}>
+          {busy ? "Checking payment…" : "Save reference"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => setOpen(false)}
+        >
+          Cancel
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="error-notice">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** Optional receipt photo, delivered as a normal image message in the order chat. */
+function ScreenshotUpload({
+  conversationId,
+  reference,
+  chatHref,
+}: {
+  conversationId: string;
+  reference: string;
+  chatHref: string;
+}) {
+  const [file, setFile] = useState<File | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [sent, setSent] = useState(false);
+  const input = useRef<HTMLInputElement>(null),
+    // One id per chosen file, so a retry never posts the same picture twice.
+    messageId = useRef(crypto.randomUUID());
+  async function send() {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    const form = new FormData();
+    form.set("body", `Payment screenshot for reference ${reference}`);
+    form.set("clientMessageId", messageId.current);
+    form.set("image", file);
+    try {
+      const response = await fetch(`/api/conversations/${conversationId}/messages`, {
+        method: "POST",
+        body: form,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok)
+        throw new Error(result.error || "Could not send the screenshot");
+      setFile(null);
+      if (input.current) input.current.value = "";
+      messageId.current = crypto.randomUUID();
+      setSent(true);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not send the screenshot",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="manual-review-screenshot">
+      <strong>Payment screenshot (optional)</strong>
+      <small>
+        Add a photo of your receipt. It is sent to our team in your order chat.
+      </small>
+      <input
+        ref={input}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        aria-label="Payment screenshot"
+        disabled={busy}
+        onChange={(e) => {
+          const chosen = e.target.files?.[0] ?? null;
+          setSent(false);
+          setError("");
+          if (chosen && chosen.size > 5 * 1024 * 1024) {
+            setError("Choose an image smaller than 5 MB");
+            e.target.value = "";
+            setFile(null);
+            return;
+          }
+          messageId.current = crypto.randomUUID();
+          setFile(chosen);
+        }}
+      />
+      {file && (
+        <Button
+          type="button"
+          variant="outline"
+          loading={busy}
+          disabled={busy}
+          onClick={() => void send()}
+        >
+          <ImagePlus size={15} />
+          {busy ? "Sending…" : "Send screenshot to our team"}
+        </Button>
+      )}
+      {sent && (
+        <p className="notice" role="status">
+          Screenshot sent to our team.{" "}
+          <Link prefetch={false} href={chatHref}>
+            Open order chat
+          </Link>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="error-notice">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

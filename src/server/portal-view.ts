@@ -221,6 +221,12 @@ export function paymentView(s: State, order: Order) {
         }
       : null,
     conversationId: s.conversations.find((c) => c.orderId === order.id)?.id,
+    // Whether the order chat accepts messages right now (it is closed while a
+    // payment is being checked automatically).
+    chatOpen: (() => {
+      const c = s.conversations.find((item) => item.orderId === order.id);
+      return Boolean(c && canWriteConversation(s, c));
+    })(),
     linkedIdentities: s.gamingIdentities
       .filter((i) => group.orders.some((o) => o.id === i.orderId))
       .map((i) => ({
