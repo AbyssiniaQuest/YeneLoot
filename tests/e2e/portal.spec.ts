@@ -813,3 +813,18 @@ test("the admin home lists today's work, payments are decided in Orders, and the
   await adminContext.close();
 });
 
+test("a signed-in customer never sees 'Sign in' in the header, even without the hint cookie", async ({ page }) => {
+  await signup(page);
+  const header = page.locator("header").first();
+  await expect(header.getByText("Sign in", { exact: true })).toHaveCount(0);
+  // An older session has no hint cookie: the header must repair itself on the account pages.
+  const keep = (await page.context().cookies()).filter((c) => c.name !== "yl-signed-in");
+  await page.context().clearCookies();
+  await page.context().addCookies(keep);
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: /^Hello,/ })).toBeVisible();
+  await expect(header.getByText("Sign in", { exact: true })).toHaveCount(0);
+  await expect.poll(async () => (await page.context().cookies()).some((c) => c.name === "yl-signed-in")).toBe(true);
+  await page.goto("/");
+  await expect(header.getByText("Sign in", { exact: true })).toHaveCount(0);
+});

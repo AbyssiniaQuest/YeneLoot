@@ -146,7 +146,7 @@ export function OrderTable({
 }) {
   return (
     <div className="table-scroll">
-      <table className="responsive-admin-table">
+      <table className="responsive-admin-table order-table">
         <thead>
           <tr>
             <th>Order / date</th>

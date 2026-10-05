@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { currentCustomer } from "@/server/customer-auth";
 import { CustomerLogout } from "@/components/portal-account";
+import { SessionHintSync } from "@/components/account-link";
 import { PortalNotifications } from "@/components/portal-notifications";
 export const metadata = {
   title: "Your account",
@@ -14,6 +15,7 @@ export default async function AccountLayout({
   const customer = await currentCustomer();
   return (
     <div className="portal-shell">
+      <SessionHintSync signedIn={Boolean(customer)} />
       {customer && (
         <>
           <header className="portal-heading">

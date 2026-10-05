@@ -3704,3 +3704,34 @@ details.order-payments-section.fold-card {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Orders list on a phone: the label sits in a fixed left column and everything in the
+   cell (text, the small line under it, badges) stacks in the right column,
+   instead of being spread across the row. Spacing only; the data is unchanged. */
+@media (max-width: 767px) {
+  .admin-main .responsive-admin-table.order-table td {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 2px;
+    align-items: start;
+    text-align: right;
+    justify-items: end;
+  }
+  .admin-main .responsive-admin-table.order-table td::before {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none;
+    justify-self: start;
+    padding-top: 2px;
+  }
+  .admin-main .responsive-admin-table.order-table td > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .admin-main .responsive-admin-table.order-table td > small {
+    display: block;
+    margin: 0;
+    line-height: 1.3;
+  }
+}
