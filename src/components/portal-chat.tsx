@@ -1278,6 +1278,41 @@ function PortalChatSession({
               </div>
             )}
 
+            {staff && (
+              <div className="quick-replies" role="group" aria-label="Quick replies">
+                {[
+                  {
+                    label: "Payment received",
+                    text: "Payment received ✅ Thank you! I'm preparing your order now.",
+                  },
+                  {
+                    label: "Add this bot as a friend",
+                    text: data.botName
+                      ? `Please send a friend request to our Epic account "${data.botName}" and tell me once it's sent.`
+                      : "Please send a friend request to our Epic account. I'll share its name in a moment.",
+                  },
+                  {
+                    label: "Delivered",
+                    text: "Your order has been delivered ✅ Please check your account and tell me if anything is missing. Thank you!",
+                  },
+                ].map((reply) => (
+                  <button
+                    key={reply.label}
+                    type="button"
+                    className="quick-reply-chip"
+                    disabled={busy}
+                    onClick={() => {
+                      // Fills the box so the text can be edited before sending.
+                      setBody((prev) => (prev.trim() ? `${prev.trimEnd()}\n${reply.text}` : reply.text));
+                      textareaRef.current?.focus();
+                    }}
+                  >
+                    {reply.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <form
               className="telegram-input-bar"
               onSubmit={handleSendMessage}

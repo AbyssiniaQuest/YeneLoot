@@ -19,6 +19,12 @@ import { paymentTone } from "@/lib/order-badges";
 import { hasPermission } from "@/lib/permissions";
 import { CopyButton } from "@/components/copyable-value";
 import { etb, label } from "@/lib/utils";
+import {
+  customerOpenOrders,
+  nextOrderNeedingAction,
+  stageTitle,
+} from "@/lib/today";
+import { CustomerOrdersCard } from "@/components/customer-orders-card";
 
 export default async function Chat({
   params,
@@ -70,12 +76,39 @@ export default async function Chat({
       ? s.sellerAccounts.find((a) => a.id === order.sellerAccountId)?.displayName
       : undefined;
 
+  // The newest picture the customer sent (a payment receipt), shown beside the
+  // approve / reject icons so the decision can be made without scrolling.
+  const receipt = s.chatAttachments
+      .filter((a) => {
+        const m = s.chatMessages.find((msg) => msg.id === a.messageId);
+        return (
+          a.conversationId === id &&
+          a.mimeType.startsWith("image/") &&
+          m?.senderType === "CUSTOMER" &&
+          !m.redactedAt
+        );
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0],
+    nextOrder = nextOrderNeedingAction(s, order?.id),
+    otherOrders = order ? customerOpenOrders(s, order) : [];
+
   return (
     <>
       <div className="admin-chat-header-bar">
         <Link prefetch={false} href="/admin/chats" className="breadcrumb">
           <ArrowLeft size={16} /> Back to Customer Chats
         </Link>
+        {nextOrder ? (
+          <Link
+            prefetch={false}
+            href={nextOrder.href}
+            className="button button-outline button-sm next-order-link"
+          >
+            Next: {nextOrder.orderNumber} · {stageTitle(nextOrder.stage)} →
+          </Link>
+        ) : (
+          <span className="muted next-order-link">Nothing else needs action</span>
+        )}
       </div>
 
       <div className="portal-workspace">
@@ -123,6 +156,22 @@ export default async function Chat({
                 <div className="chat-fact-row">
                   <span className="muted">Payment:</span>
                   <div className="payment-quick">
+                    {receipt && (
+                      <a
+                        className="payment-receipt-thumb"
+                        href={`/api/conversations/${id}/attachments/${receipt.id}?staff=1`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open the receipt the customer sent"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={`/api/conversations/${id}/attachments/${receipt.id}?staff=1`}
+                          alt="Receipt sent by the customer"
+                          loading="lazy"
+                        />
+                      </a>
+                    )}
                     <span
                       className={`status-badge status-badge-${paymentTone(order.paymentStatus)}`}
                     >
@@ -150,6 +199,8 @@ export default async function Chat({
               {open && <p className="chat-next-step">{nextStep}</p>}
             </section>
           )}
+
+          <CustomerOrdersCard orders={otherOrders} />
 
           {order && open && order.epicUsername && (
             <OrderQuickActions

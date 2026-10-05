@@ -103,10 +103,13 @@ export function DailyQueue({
   state: s,
   selected = "all",
   query = "",
+  compact = false,
 }: {
   state: State;
   selected?: string;
   query?: string;
+  /** Used inside the Today page: no page heading, the page already has one. */
+  compact?: boolean;
 }) {
   const queued = s.orders
       .map((o) => ({ o, category: orderQueue(s, o) }))
@@ -133,6 +136,7 @@ export function DailyQueue({
     .sort((a, b) => a.o.createdAt.localeCompare(b.o.createdAt));
   return (
     <>
+      {!compact && (
       <div className="admin-heading queue-heading">
         <div>
           <span className="eyebrow">YOUR DAILY WORKSPACE</span>
@@ -146,6 +150,7 @@ export function DailyQueue({
           All orders
         </Link>
       </div>
+      )}
       <nav className="queue-tabs" aria-label="Daily work queue">
         <Link prefetch={false} href="/admin" className={selected === "all" ? "active" : ""}>
           <strong>{queued.length}</strong>

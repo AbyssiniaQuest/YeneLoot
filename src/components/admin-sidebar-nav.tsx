@@ -24,11 +24,11 @@ import {
   UserCog,
   History,
 } from "lucide-react";
-import { hasPermission } from "@/lib/permissions";
 import type { Role } from "@/lib/types";
 import type { AdminBadges } from "@/lib/admin-badges";
 import {
   ADMIN_NAV_DEFINITIONS,
+  visibleNavItems,
   type SidebarGroupDef,
 } from "@/lib/admin-nav";
 
@@ -124,9 +124,7 @@ export function AdminSidebarNav({
   return (
     <nav className="admin-sidebar-nav" aria-label="Admin navigation">
       {ADMIN_NAV_DEFINITIONS.map((group) => {
-        const visibleItems = group.items.filter(
-          (item) => !item.permission || hasPermission(userRole, item.permission),
-        );
+        const visibleItems = visibleNavItems(group, userRole);
         if (!visibleItems.length) return null;
 
         const isOpen = openGroup === group.id;

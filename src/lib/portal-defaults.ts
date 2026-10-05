@@ -26,6 +26,7 @@ export function upgradePortalState(s: State): State {
   s.settings.chatAllowClosedReplies ??= false;
   s.settings.paymentWindowMinutes ??= 60;
   s.settings.paymentSubmissionLimit ??= 5;
+  s.settings.autoApprovePaymentLimitEtb ??= 0;
   s.settings.priceDropReviewPercent ??= 60;
   // Replace only shipped legacy copy; preserve merchant-authored instructions.
   if (

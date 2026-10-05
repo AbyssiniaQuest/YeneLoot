@@ -1,4 +1,5 @@
 import { DailyQueue, StoreReadiness } from "@/components/order-workflow";
+import { TodayQueue } from "@/components/today-queue";
 import { currentAdmin } from "@/server/auth";
 import { readOperationalState as readState } from "@/server/repository";
 import { Dashboard, AdminHeading } from "@/components/admin-views";
@@ -30,7 +31,14 @@ export default async function AdminHome({
     q = await searchParams;
   return (
     <>
-      <DailyQueue state={state} selected={q.queue ?? "all"} query={q.q} />
+      <TodayQueue
+        state={state}
+        canReviewPayments={hasPermission(admin.role, "payments")}
+      />
+      <details className="panel today-full-queue" open={Boolean(q.queue || q.q)}>
+        <summary>Every open order, by step</summary>
+        <DailyQueue state={state} selected={q.queue ?? "all"} query={q.q} compact />
+      </details>
       {hasPermission(admin.role, "settings") && (
         <StoreReadiness state={state} />
       )}

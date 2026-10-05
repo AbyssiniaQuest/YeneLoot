@@ -127,6 +127,12 @@ export function conversationView(
       s.contactMethods.find((cm) => cm.type === "DISCORD" && cm.isEnabled)?.value ||
       "",
     order: order ? safeOrder(order) : null,
+    // Staff only: the Epic bot assigned to this order, used by the quick replies.
+    botName:
+      actor.kind === "ADMIN" && order?.sellerAccountId
+        ? (s.sellerAccounts.find((a) => a.id === order.sellerAccountId)
+            ?.displayName ?? null)
+        : null,
     friendship: order ? (activeFriendship(s, order) ?? null) : null,
     requirements: order ? orderRequirements(s, order) : null,
     sidebarChats,

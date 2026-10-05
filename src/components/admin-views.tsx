@@ -18,6 +18,7 @@ import { calculateAnalytics, friendshipLabel } from "@/lib/business";
 import { calculateGameEtbPrice, overlappingRules } from "@/lib/pricing";
 import { etb, usd, label } from "@/lib/utils";
 import type { OrderStage } from "@/lib/order-stage";
+import { PaymentQuickReview } from "./portal-admin";
 import {
   paymentTone,
   stageTone,
@@ -124,12 +125,24 @@ export function OrderTable({
   orders,
   stages,
   stageIds,
+  paymentReviews,
 }: {
   orders: Order[];
   /** order id -> stage title; shown instead of the raw order status. */
   stages?: Record<string, string>;
   /** order id -> stage id; colours the Stage badge by what happens next. */
   stageIds?: Record<string, OrderStage>;
+  /** order id -> the payment record to approve or reject right in the row. */
+  paymentReviews?: Record<
+    string,
+    {
+      id: string;
+      status: string;
+      reference: string;
+      amount: number;
+      sender: string | null;
+    }
+  >;
 }) {
   return (
     <div className="table-scroll">
@@ -190,6 +203,18 @@ export function OrderTable({
                   >
                     {label(o.paymentStatus)}
                   </span>
+                  {paymentReviews?.[o.id] && (
+                    <div className="table-payment-review">
+                      <PaymentQuickReview
+                        verificationId={paymentReviews[o.id].id}
+                        status={paymentReviews[o.id].status}
+                        reference={paymentReviews[o.id].reference}
+                        amount={paymentReviews[o.id].amount}
+                        sender={paymentReviews[o.id].sender}
+                        source="the Orders list"
+                      />
+                    </div>
+                  )}
                   {deliveredWithoutVerifiedPayment(o) && (
                     <small
                       className="payment-unverified-note"
@@ -1169,9 +1194,12 @@ export function ContentAdmin({ state: s }: { state: State }) {
 export function SettingsAdmin({
   state: s,
   section = "General",
+  moreLinks = [],
 }: {
   state: State;
   section?: string;
+  /** Rarely used pages (Analytics, Staff, Audit) reached from here, not the menu. */
+  moreLinks?: { href: string; label: string }[];
 }) {
   const groups: Record<string, string[]> = {
     "Purchase notices": Object.keys(epicSettings).filter(
@@ -1244,6 +1272,16 @@ export function SettingsAdmin({
         title="Store settings"
         description="Configuration changes take effect without a deployment."
       />
+      {moreLinks.length > 0 && (
+        <nav className="settings-more-links" aria-label="More store tools">
+          <span className="muted">Also here:</span>
+          {moreLinks.map((l) => (
+            <Link prefetch={false} key={l.href} className="button button-outline button-sm" href={l.href}>
+              {l.label}
+            </Link>
+          ))}
+        </nav>
+      )}
       <nav className="category-tabs">
         {tabs.map((t) => (
           <Link
@@ -1309,7 +1347,13 @@ export function SettingsAdmin({
         </>
       )}
       {section === "Payments" && (
-        <><SettingsForm key="payment-window" settings={s.settings} title="Payment verification limits" fields={["paymentWindowMinutes", "paymentSubmissionLimit"]} /><RecordList
+        <><SettingsForm key="payment-window" settings={s.settings} title="Payment verification limits" fields={["paymentWindowMinutes", "paymentSubmissionLimit", "autoApprovePaymentLimitEtb"]} />
+          <p className="notice">
+            Automatic approval: payments Verify.ET matches exactly (right amount,
+            our receiving account, inside the payment window) up to the limit
+            above are approved without a person. Set 0 to keep every approval
+            manual. Anything unusual always waits for you.
+          </p><RecordList
           collection="paymentMethods"
           title="Payment methods"
           records={s.paymentMethods.map((m) => ({

@@ -498,12 +498,15 @@ export function PaymentQuickReview({
   reference,
   amount,
   sender,
+  source = "the order chat",
 }: {
   verificationId: string;
   status: string;
   reference: string;
   amount: number;
   sender: string | null;
+  /** Where the decision was made, recorded in the payment history. */
+  source?: string;
 }) {
   const router = useRouter(),
     [busy, setBusy] = useState(false),
@@ -522,8 +525,8 @@ export function PaymentQuickReview({
         note:
           reason.trim() ||
           (approved
-            ? "Payment approved from the order chat"
-            : "Payment rejected from the order chat"),
+            ? `Payment approved from ${source}`
+            : `Payment rejected from ${source}`),
       });
       toast.success(approved ? "Payment approved" : "Payment rejected");
       setAsking(null);

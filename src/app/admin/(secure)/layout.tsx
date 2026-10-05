@@ -11,9 +11,7 @@ import { hasPermission } from "@/lib/permissions";
 import { Brand } from "@/components/store";
 import { Logout } from "@/components/admin-forms";
 import { AdminSidebarNav } from "@/components/admin-sidebar-nav";
-import { ADMIN_NAV_DEFINITIONS } from "@/lib/admin-nav";
-
-const allNavItems = ADMIN_NAV_DEFINITIONS.flatMap((g) => g.items);
+import { ADMIN_NAV_DEFINITIONS, visibleNavItems } from "@/lib/admin-nav";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -46,12 +44,9 @@ export default async function AdminLayout({
             groups={ADMIN_NAV_DEFINITIONS}
             userRole={admin.role}
             badges={badges}
-            links={allNavItems
-              .filter(
-                (item) =>
-                  !item.permission || hasPermission(admin.role, item.permission),
-              )
-              .map((item) => ({ href: item.href, label: item.title }))}
+            links={ADMIN_NAV_DEFINITIONS.flatMap((group) =>
+              visibleNavItems(group, admin.role),
+            ).map((item) => ({ href: item.href, label: item.title }))}
           />
           <span>
             {isDemo()

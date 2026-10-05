@@ -13,6 +13,7 @@ import {
 import { mutateState } from "./repository";
 import { VerifyEtPaymentVerificationProvider } from "./verify-et-provider";
 import { evaluateVerifyEt, safeConfirmationHistory } from "@/lib/verify-et";
+import { autoApprovalBlocker } from "@/lib/auto-approve";
 export const transactionDetailsSchema = z
   .object({
     reference: z.string().max(100),
@@ -223,8 +224,17 @@ export async function processVerification(verificationId?: string) {
         }
         if (decision.status === "AUTO_VERIFIED_AWAITING_ADMIN" && payment.orderIds.some((id) => ["CANCELLED", "FAILED", "REFUNDED"].includes(s.orders.find((o) => o.id === id)?.status || "FAILED")))
           decision = { status: "MANUAL_REVIEW", reason: "Order closed during verification" };
+        // Optional owner setting (off by default): an exact Verify.ET match within
+        // the owner's limit is approved without a person.
+        const matchedExactly = decision.status === "AUTO_VERIFIED_AWAITING_ADMIN";
+        const approveAutomatically = autoApprovalBlocker(s, payment, decision.status) === null;
+        if (approveAutomatically)
+          decision = {
+            status: "VERIFIED" as VerificationStatus,
+            reason: `Automatically approved: Verify.ET matched the exact amount and receiving account (limit ${s.settings.autoApprovePaymentLimitEtb} ETB)`,
+          };
         paymentTransition(s, payment, decision.status, "provider", "AUTOMATIC", decision.reason);
-        if (decision.status === "AUTO_VERIFIED_AWAITING_ADMIN") payment.autoVerifiedAt = now;
+        if (matchedExactly) payment.autoVerifiedAt = now;
         job.status = "DONE";
       }
       job.leaseUntil = null;

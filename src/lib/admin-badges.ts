@@ -1,5 +1,6 @@
 import type { State } from "./types";
 import { orderQueue } from "./manual-workflow";
+import { orderStage } from "./order-stage";
 import { unreadCount } from "./portal-workflow";
 
 export type AdminBadges = { chats: number; payments: number; orders: number };
@@ -12,9 +13,8 @@ export function adminBadges(s: State, adminId: string): AdminBadges {
   const now = new Date();
   return {
     chats: s.conversations.filter((c) => unreadCount(s, c, adminId) > 0).length,
-    payments: s.paymentVerifications.filter(
-      (v) => !["VERIFIED", "REJECTED"].includes(v.status),
-    ).length,
+    // Exactly the orders in the Orders "Check payment" stage: one rule, one number.
+    payments: s.orders.filter((o) => orderStage(s, o, now) === "payment").length,
     orders: s.orders.filter((o) => orderQueue(s, o, now)).length,
   };
 }

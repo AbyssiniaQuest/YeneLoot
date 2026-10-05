@@ -107,6 +107,7 @@
   border-bottom: 0;
 }
 .portal-row small {
+  white-space: pre-line;
   display: block;
   color: #abafb5;
   font-size: 0.8rem;
@@ -3335,4 +3336,210 @@ details.order-payments-section.fold-card {
   font-size: 0.82rem;
   color: #d4d6d8;
   margin: 8px 0 0;
+}
+
+/* ==========================================================================
+   Today list, next-order link, quick replies, receipt thumbnail
+   ========================================================================== */
+.admin-chat-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.next-order-link {
+  font-size: 0.85rem;
+}
+.today-heading-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.today-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+}
+.today-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.today-section-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.today-section-head small {
+  color: #abafb5;
+}
+.today-count {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 8px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: #2a2d31;
+  font-size: 0.8rem;
+  text-align: center;
+}
+.today-section[data-stage="payment"] .today-count {
+  background: #854d0e;
+}
+.today-section[data-stage="ready"] .today-count {
+  background: #166534;
+}
+.today-section[data-stage="problem"] .today-count {
+  background: #991b1b;
+}
+.today-customer {
+  border-top: 1px solid #2f3236;
+  padding: 10px 0 4px;
+}
+.today-customer-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.today-customer-head small {
+  color: #abafb5;
+}
+.today-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.today-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.today-row-main small {
+  color: #abafb5;
+  overflow-wrap: anywhere;
+}
+.today-next {
+  font-size: 0.8rem;
+}
+.today-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.today-actions .payment-quick-confirm {
+  max-width: 320px;
+}
+.today-full-queue {
+  margin-top: 18px;
+}
+.today-full-queue > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .today-row {
+    flex-direction: column;
+  }
+  .today-actions {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}
+.quick-replies {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px 0;
+}
+.quick-reply-chip {
+  border: 1px solid #3f4349;
+  background: #1a1c1e;
+  color: #e5e7e9;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.quick-reply-chip:hover:not(:disabled) {
+  border-color: #6b7280;
+}
+.quick-reply-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.payment-receipt-thumb {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #42464b;
+  flex-shrink: 0;
+}
+.payment-receipt-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.customer-orders-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.customer-orders-card h4 {
+  margin: 0 0 4px;
+}
+.customer-order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #2f3236;
+  text-decoration: none;
+  color: inherit;
+}
+.customer-order-row small {
+  display: block;
+  color: #abafb5;
+}
+.admin-order-workspace.is-slim {
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 340px);
+}
+.order-chat-link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.table-payment-review {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.payments-history-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-more-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }

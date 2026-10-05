@@ -16,6 +16,8 @@ import { hasPermission, type Permission } from "@/lib/permissions";
 import { calculateAnalytics } from "@/lib/business";
 import { redactStateForClient, scrubCredentialJson } from "@/lib/epic-accounts";
 import { etb } from "@/lib/utils";
+import { openVerificationFor } from "@/lib/today";
+import { settingsHubLinks } from "@/lib/admin-nav";
 import type { Game } from "@/lib/types";
 import {
   CatalogAdmin,
@@ -117,7 +119,13 @@ export default async function AdminSection({
     return <FortniteAdmin state={state} query={q.q} page={page} nowMs={Date.now()} />;
   if (section === "content") return <ContentAdmin state={state} />;
   if (section === "settings")
-    return <SettingsAdmin state={state} section={q.section} />;
+    return (
+      <SettingsAdmin
+        state={state}
+        section={q.section}
+        moreLinks={settingsHubLinks(admin.role)}
+      />
+    );
   if (section === "staff") return <StaffAdmin state={state} />;
   if (section === "audit")
     return (
@@ -357,6 +365,27 @@ export default async function AdminSection({
         )}
         <div className="panel">
           <OrderTable
+            paymentReviews={(() => {
+              // Approve or reject right in the "Check payment" rows: one payment
+              // record per cart, shown on its first order.
+              const found: Record<string, { id: string; status: string; reference: string; amount: number; sender: string | null }> = {};
+              if (!hasPermission(admin.role, "payments")) return found;
+              const used = new Set<string>();
+              for (const o of orders.slice((page - 1) * 25, page * 25)) {
+                if (stageById.get(o.id) !== "payment") continue;
+                const v = openVerificationFor(state, o);
+                if (!v || used.has(v.id)) continue;
+                used.add(v.id);
+                found[o.id] = {
+                  id: v.id,
+                  status: v.status,
+                  reference: v.transactionReference,
+                  amount: v.expectedAmountEtb,
+                  sender: v.senderName ?? null,
+                };
+              }
+              return found;
+            })()}
             orders={orders.slice((page - 1) * 25, page * 25)}
             stages={Object.fromEntries(
               orders.map((o) => [o.id, stageTitle[stageById.get(o.id)!]]),

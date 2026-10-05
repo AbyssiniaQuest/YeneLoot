@@ -1,4 +1,5 @@
-import type { Permission } from "@/lib/permissions";
+import { hasPermission, type Permission } from "@/lib/permissions";
+import type { Role } from "@/lib/types";
 
 export type SidebarGroupDef = {
   id: string;
@@ -11,6 +12,11 @@ export type SidebarGroupDef = {
     permission?: Permission;
     /** Which live count to show next to the item (see admin-badges.ts). */
     badge?: "chats" | "payments" | "orders";
+    /**
+     * Rarely used pages: reached from the Settings page instead of the menu, so
+     * the menu stays short. Someone without access to Settings still sees them.
+     */
+    inSettingsHub?: boolean;
   }[];
 };
 
@@ -47,14 +53,37 @@ export const ADMIN_NAV_DEFINITIONS: SidebarGroupDef[] = [
   },
   {
     id: "settings",
-    title: "SETTINGS & TEAM",
+    title: "SETTINGS",
     icon: "Sliders",
     items: [
-      { href: "/admin/analytics", title: "Analytics", icon: "BarChart3", permission: "analytics" },
+      { href: "/admin/analytics", title: "Analytics", icon: "BarChart3", permission: "analytics", inSettingsHub: true },
       { href: "/admin/content", title: "Content & Media", icon: "Image", permission: "content" },
       { href: "/admin/settings", title: "Store Settings", icon: "Settings", permission: "settings" },
-      { href: "/admin/staff", title: "Staff Team", icon: "UserCog", permission: "staff" },
-      { href: "/admin/audit", title: "Audit Logs", icon: "History", permission: "audit" },
+      { href: "/admin/staff", title: "Staff Team", icon: "UserCog", permission: "staff", inSettingsHub: true },
+      { href: "/admin/audit", title: "Audit Logs", icon: "History", permission: "audit", inSettingsHub: true },
     ],
   },
 ];
+
+type NavItem = SidebarGroupDef["items"][number];
+
+/** The menu items one person should see in the sidebar and phone menu. */
+export function visibleNavItems(group: SidebarGroupDef, role: Role): NavItem[] {
+  const canOpenSettings = hasPermission(role, "settings");
+  return group.items.filter(
+    (item) =>
+      (!item.permission || hasPermission(role, item.permission)) &&
+      !(item.inSettingsHub && canOpenSettings),
+  );
+}
+
+/** The pages listed on the Settings page (only those this person may open). */
+export function settingsHubLinks(role: Role): { href: string; label: string }[] {
+  return ADMIN_NAV_DEFINITIONS.flatMap((g) => g.items)
+    .filter(
+      (item) =>
+        item.inSettingsHub &&
+        (!item.permission || hasPermission(role, item.permission)),
+    )
+    .map((item) => ({ href: item.href, label: item.title }));
+}

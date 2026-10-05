@@ -275,18 +275,21 @@ export function orderQueue(
     ["PENDING", "PROCESSING"].includes(o.refundStatus)
   )
     return "problem";
-  // An Item Shop item that has left the shop (or can no longer be delivered in
-  // time) needs a person to decide: deliver anyway, or refund.
-  const delivery = giftOrderHealth(s, o, now).state;
-  if (delivery === "ITEM_LEFT" || delivery === "TOO_LATE") return "problem";
   // A payment someone has to look at: a submitted reference, a payment the
   // bank check passed but a person has not approved, or one flagged for review.
+  // This comes before the Item Shop check so the Payments count and the
+  // "Check payment" stage always agree: money is decided first, then (if the
+  // item left the shop) deliver-or-refund.
   if (
     ["PENDING", "MANUAL_REVIEW", "AUTO_VERIFIED_AWAITING_ADMIN"].includes(
       o.paymentStatus,
     )
   )
     return "payment";
+  // An Item Shop item that has left the shop (or can no longer be delivered in
+  // time) needs a person to decide: deliver anyway, or refund.
+  const delivery = giftOrderHealth(s, o, now).state;
+  if (delivery === "ITEM_LEFT" || delivery === "TOO_LATE") return "problem";
   if (!availabilityApproved(s, o, now)) return "reply";
   const requirements = orderRequirements(s, o),
     friend = activeFriendship(s, o);

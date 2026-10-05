@@ -25,7 +25,7 @@ import {
   UserCog,
   History,
 } from "lucide-react";
-import type { SidebarGroupDef } from "@/lib/admin-nav";
+import { visibleNavItems, type SidebarGroupDef } from "@/lib/admin-nav";
 import { hasPermission } from "@/lib/permissions";
 import type { Role } from "@/lib/types";
 import type { AdminBadges } from "@/lib/admin-badges";
@@ -184,10 +184,7 @@ export function AdminMobileNavigation({
           {groups && userRole ? (
             <div className="admin-mobile-nav-groups">
               {groups.map((group) => {
-                const visible = group.items.filter(
-                  (item) =>
-                    !item.permission || hasPermission(userRole, item.permission),
-                );
+                const visible = visibleNavItems(group, userRole);
                 if (!visible.length) return null;
                 const GroupIcon = ADMIN_ICONS[group.icon] || Layers;
                 return (

@@ -79,6 +79,7 @@ export function notifyPortal(
   audience: "CUSTOMER" | "ADMIN",
   title: string,
   type = "MESSAGE",
+  detail?: string,
 ) {
   const users =
     audience === "CUSTOMER"
@@ -99,9 +100,11 @@ export function notifyPortal(
       audience,
       type,
       title,
-      body: conversation.orderId
-        ? "Open your order for details."
-        : "Open the support conversation for details.",
+      body:
+        detail ??
+        (conversation.orderId
+          ? "Open your order for details."
+          : "Open the support conversation for details."),
       orderId: conversation.orderId,
       conversationId: conversation.id,
       readAt: null,
@@ -235,14 +238,30 @@ export function sendMessage(
   c.status =
     actor.kind === "ADMIN" ? "WAITING_FOR_CUSTOMER" : "WAITING_FOR_STAFF";
   c.updatedAt = now;
-  notifyPortal(
-    s,
-    c,
-    actor.kind === "ADMIN" ? "CUSTOMER" : "ADMIN",
-    actor.kind === "ADMIN"
-      ? "New message from YeneLoot"
-      : "New customer message",
-  );
+  // A payment receipt from a customer is what staff are waiting for: say so in
+  // the notification instead of a generic "new message".
+  const isReceipt =
+    actor.kind === "CUSTOMER" &&
+    hasAttachment &&
+    /^payment screenshot/i.test(message.body);
+  if (isReceipt)
+    notifyPortal(
+      s,
+      c,
+      "ADMIN",
+      "Payment screenshot received",
+      "PAYMENT",
+      message.body.slice(0, 160),
+    );
+  else
+    notifyPortal(
+      s,
+      c,
+      actor.kind === "ADMIN" ? "CUSTOMER" : "ADMIN",
+      actor.kind === "ADMIN"
+        ? "New message from YeneLoot"
+        : "New customer message",
+    );
   return message;
 }
 export function unreadCount(s: State, c: OrderConversation, userId: string) {
@@ -565,12 +584,21 @@ export function submitPayment(
       }
       for (const o of group.orders) {
         const c = s.conversations.find((item) => item.orderId === o.id);
-        if (c)
+        if (c) {
           systemMessage(
             s,
             c,
             `The customer corrected the payment reference from ${old.transactionReference} to ${normalized}.`,
           );
+          notifyPortal(
+            s,
+            c,
+            "ADMIN",
+            "Customer corrected the payment reference",
+            "PAYMENT",
+            `${o.orderNumber}: ${old.transactionReference} → ${normalized}`,
+          );
+        }
       }
     }
   }

@@ -119,6 +119,11 @@ export type Settings = WorkflowSettings &
     paymentWindowMinutes?: number;
     paymentSubmissionLimit?: number;
     /**
+     * Payments up to this many ETB that Verify.ET matched exactly are approved
+     * without a person. 0 (the default) keeps every approval manual.
+     */
+    autoApprovePaymentLimitEtb?: number;
+    /**
      * An upstream price drop larger than this many percent (against the last
      * verified price) is not applied automatically; staff review it first.
      * Default 60. No admin UI yet.

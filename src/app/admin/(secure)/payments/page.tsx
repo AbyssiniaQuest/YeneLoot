@@ -15,7 +15,9 @@ export default async function Payments({
   const s = await readState(),
     params = await searchParams;
 
-  const currentTab = params.all === "1" ? "all" : params.filter || "pending";
+  // Payments are decided in Orders → Check payment. This page is the record of
+  // every payment, so it opens on the history.
+  const currentTab = params.filter || "all";
 
   const pendingRows = s.paymentVerifications.filter(
     (v) => !["VERIFIED", "REJECTED"].includes(v.status),
@@ -38,7 +40,7 @@ export default async function Payments({
       id: "pending",
       label: "Needs Review",
       count: pendingRows.length,
-      href: "/admin/payments",
+      href: "/admin/payments?filter=pending",
     },
     {
       id: "auto",
@@ -50,7 +52,7 @@ export default async function Payments({
       id: "all",
       label: "All Payment History",
       count: allRows.length,
-      href: "/admin/payments?all=1",
+      href: "/admin/payments",
     },
   ];
 
@@ -58,9 +60,19 @@ export default async function Payments({
     <>
       <PortalListRefresh />
       <AdminHeading
-        title="Payment Verifications"
-        description="Verify and approve incoming Telebirr and CBE transfers to unlock customer order fulfillment."
+        title="Payment history"
+        description="The record of every Telebirr and CBE payment, for audit. To approve or reject a payment, use Orders → Check payment."
       />
+      <div className="panel payments-history-note">
+        <span>
+          {pendingRows.length > 0
+            ? `${pendingRows.length} payment${pendingRows.length === 1 ? "" : "s"} still waiting for a decision.`
+            : "No payment is waiting for a decision."}
+        </span>
+        <Link prefetch={false} className="button button-primary button-sm" href="/admin/orders?stage=payment">
+          Go to Check payment →
+        </Link>
+      </div>
 
       {/* Filter Tabs */}
       <div className="admin-chat-tabs">
@@ -94,8 +106,8 @@ export default async function Payments({
         {!rows.length && (
           <div className="panel empty-state">
             <CheckCircle2 size={36} className="text-success" />
-            <h3>No pending payment reviews</h3>
-            <p>All customer payment submissions have been reviewed and approved.</p>
+            <h3>Nothing to show here</h3>
+            <p>No payments match this view.</p>
           </div>
         )}
       </div>

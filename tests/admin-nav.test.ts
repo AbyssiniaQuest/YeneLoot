@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ADMIN_NAV_DEFINITIONS } from "../src/lib/admin-nav";
+import { ADMIN_NAV_DEFINITIONS, settingsHubLinks, visibleNavItems } from "../src/lib/admin-nav";
 import { hasPermission } from "../src/lib/permissions";
 import type { Role } from "../src/lib/types";
 
@@ -60,5 +60,23 @@ describe("Admin Navigation Accordion & Categories", () => {
 
     expect(storage[key1]).toBe("fulfillment");
     expect(storage[key2]).toBe("catalog");
+  });
+
+  it("keeps Analytics, Staff and Audit out of the menu for people who can open Settings", () => {
+    const settings = ADMIN_NAV_DEFINITIONS.find((g) => g.id === "settings")!;
+    const owner = visibleNavItems(settings, "SUPER_ADMIN").map((i) => i.title);
+    expect(owner).toEqual(["Content & Media", "Store Settings"]);
+    expect(settingsHubLinks("SUPER_ADMIN").map((l) => l.label)).toEqual([
+      "Analytics",
+      "Staff Team",
+      "Audit Logs",
+    ]);
+  });
+
+  it("still shows a hub page to someone who cannot open Settings but is allowed it", () => {
+    const settings = ADMIN_NAV_DEFINITIONS.find((g) => g.id === "settings")!;
+    // An order manager has Analytics but no Settings page, so the menu keeps it.
+    expect(visibleNavItems(settings, "ORDER_MANAGER").map((i) => i.title)).toEqual(["Analytics"]);
+    expect(settingsHubLinks("ORDER_MANAGER").map((l) => l.label)).toEqual(["Analytics"]);
   });
 });

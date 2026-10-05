@@ -84,8 +84,8 @@ describe("menu", () => {
     const b = adminBadges(s, "admin-1");
     expect(b.orders).toBeGreaterThan(0);
     expect(b.chats).toBeGreaterThanOrEqual(0);
-    expect(b.payments).toBe(
-      s.paymentVerifications.filter((v) => !["VERIFIED", "REJECTED"].includes(v.status)).length,
-    );
+    // One rule: the Payments badge equals the Orders "Check payment" stage.
+    expect(b.payments).toBe(s.orders.filter((x) => orderStage(s, x) === "payment").length);
+    expect(b.payments).toBeGreaterThan(0);
   });
 });

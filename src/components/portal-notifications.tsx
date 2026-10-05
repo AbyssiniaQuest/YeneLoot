@@ -98,7 +98,9 @@ export function PortalNotifications({ staff = false }: { staff?: boolean }) {
                   n.conversationId
                     ? `${staff ? "/admin" : "/account"}/chats/${n.conversationId}`
                     : staff
-                      ? "/admin/orders"
+                      ? n.type === "DAILY_SUMMARY"
+                        ? "/admin"
+                        : "/admin/orders"
                       : "/account/orders"
                 }
               >

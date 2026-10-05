@@ -72,6 +72,16 @@ describe("correcting a payment reference", () => {
     ).toEqual([fixed]);
   });
 
+  it("tells staff when the reference is corrected", () => {
+    const { s, o, p, method, first } = fixture();
+    paymentTransition(s, first, "MANUAL_REVIEW", "provider", "AUTOMATIC", "Needs review");
+    submitPayment(s, o.id, p.id, method.id, "det8fjguj5");
+    const note = s.notifications.find((n) => n.title === "Customer corrected the payment reference");
+    expect(note?.audience).toBe("ADMIN");
+    expect(note?.body).toContain("DET8FJGUJ4");
+    expect(note?.body).toContain("DET8FJGUJ5");
+  });
+
   it.each(["AMOUNT_MISMATCH", "RECEIVER_MISMATCH", "PROVIDER_UNAVAILABLE", "DUPLICATE_REFERENCE"] as const)(
     "also allows a correction after %s",
     (status) => {

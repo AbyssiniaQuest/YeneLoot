@@ -729,6 +729,13 @@ test("a customer can correct a payment reference and send an optional screenshot
   await expect(
     admin.getByRole("log", { name: "Conversation messages" }).getByText(`Payment screenshot for reference ${right}`),
   ).toBeVisible();
+  // The receipt sits beside the approve / reject icons.
+  await expect(admin.getByAltText("Receipt sent by the customer")).toBeVisible();
+  // Staff are told about the screenshot and the corrected reference by name.
+  const notes = await (await admin.request.get("/api/portal/notifications?staff=1")).json();
+  const titles = notes.notifications.map((n: { title: string }) => n.title);
+  expect(titles).toContain("Payment screenshot received");
+  expect(titles).toContain("Customer corrected the payment reference");
   await adminContext.close();
 });
 test("staff approve a payment from the order chat with the icon, and the chat list leads with the username", async ({ page, browser }) => {
@@ -761,3 +768,47 @@ test("staff approve a payment from the order chat with the icon, and the chat li
   await expect(admin.getByRole("button", { name: "Approve payment" })).toHaveCount(0);
   await adminContext.close();
 });
+test("the admin home lists today's work, payments are decided in Orders, and the chat has quick replies", async ({ page, browser }) => {
+  test.setTimeout(150000);
+  const { username } = await signup(page);
+  await page.goto("/games/cyberpunk-2077");
+  await page.getByRole("link", { name: "Buy now", exact: true }).first().click();
+  const id = await confirmCheckout(page);
+  const paymentUrl = `/api/customer/orders/${id}/payment`;
+  const chatId = (await (await page.request.get(paymentUrl)).json()).conversationId;
+  await page.getByLabel("Transaction reference").fill(`QA-${crypto.randomUUID()}`.toUpperCase());
+  await page.getByRole("button", { name: /Submit reference/ }).click();
+  await expect(page.getByRole("heading", { name: /Waiting for Manual Review/ })).toBeVisible();
+  const adminContext = await browser.newContext(),
+    admin = await adminContext.newPage();
+  await adminLogin(admin);
+  // Today: one list, payments first, grouped under the customer's username.
+  await admin.goto("/admin");
+  const payments = admin.getByRole("region", { name: "Check payment" });
+  await expect(payments).toBeVisible();
+  await expect(payments.getByText(username, { exact: true })).toBeVisible();
+  // Chat quick replies fill the message box for editing.
+  await admin.goto(`/admin/chats/${chatId}`);
+  await admin.getByRole("button", { name: "Add this bot as a friend" }).click();
+  await expect(admin.locator("textarea.telegram-textarea")).toHaveValue(/friend request/);
+  // The order page links to the chat instead of embedding a second copy.
+  await admin.goto(`/admin/orders/${id}`);
+  await expect(admin.getByText("Live Chat & Slips")).toHaveCount(0);
+  await expect(admin.getByRole("link", { name: /Open chat and reply/ })).toBeVisible();
+  // Payments are approved right in the Orders list.
+  await admin.goto("/admin/orders?stage=payment");
+  const row = admin.locator("tr", { has: admin.locator(`a[href="/admin/orders/${id}"]`) });
+  await row.getByRole("button", { name: "Approve payment" }).click();
+  await admin.getByRole("button", { name: "Confirm approve" }).click();
+  await expect(admin.getByText("Payment approved", { exact: true })).toBeVisible();
+  expect((await (await page.request.get(paymentUrl)).json()).verification.status).toBe("VERIFIED");
+  // The Payments page is the history, pointing back to Orders.
+  await admin.goto("/admin/payments");
+  await expect(admin.getByRole("heading", { name: "Payment history" })).toBeVisible();
+  await expect(admin.getByRole("link", { name: /Go to Check payment/ })).toBeVisible();
+  // Rarely used pages live under Settings.
+  await admin.goto("/admin/settings");
+  await expect(admin.getByRole("navigation", { name: "More store tools" }).getByRole("link", { name: "Audit Logs" })).toBeVisible();
+  await adminContext.close();
+});
+

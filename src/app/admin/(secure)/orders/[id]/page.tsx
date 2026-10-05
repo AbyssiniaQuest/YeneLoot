@@ -1,12 +1,10 @@
 import { AdminOrderWorkflow } from "@/components/order-workflow";
 import { PaymentReview } from "@/components/portal-admin";
 import { OrderEpicAdmin } from "@/components/epic-admin";
-import { PortalChat } from "@/components/portal-chat";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { currentAdmin } from "@/server/auth";
 import { readOperationalState as readState } from "@/server/repository";
-import { conversationView } from "@/server/portal-view";
 import { hasPermission } from "@/lib/permissions";
 import { friendshipLabel } from "@/lib/business";
 import { etb, label } from "@/lib/utils";
@@ -16,6 +14,13 @@ import { orderQueue } from "@/lib/manual-workflow";
 import { orderNextStep } from "@/lib/order-stage";
 import { OrderQuickActions } from "@/components/order-quick-actions";
 import { giftAdminWarnings, giftOrderNotice } from "@/lib/gift-delivery";
+import {
+  customerOpenOrders,
+  nextOrderNeedingAction,
+  stageTitle,
+} from "@/lib/today";
+import { unreadCount } from "@/lib/portal-workflow";
+import { CustomerOrdersCard } from "@/components/customer-orders-card";
 
 export default async function OrderDetail({
   params,
@@ -35,13 +40,15 @@ export default async function OrderDetail({
   if (!o) notFound();
   const refunds = s.refunds.filter((r) => r.orderId === id);
   const conversation = s.conversations.find((c) => c.orderId === o.id);
-  const initialChatView = conversation
-    ? conversationView(s, conversation, {
-        kind: "ADMIN",
-        id: admin.id,
-        role: admin.role,
-      })
-    : null;
+  const lastMessage = conversation
+    ? s.chatMessages
+        .filter((m) => m.conversationId === conversation.id)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .at(-1)
+    : undefined;
+  const unread = conversation ? unreadCount(s, conversation, admin.id) : 0;
+  const nextOrder = nextOrderNeedingAction(s, o.id),
+    otherOrders = customerOpenOrders(s, o);
 
   const verifications = s.paymentVerifications.filter(
     (p) => p.orderId === o.id || (p.orderIds && p.orderIds.includes(o.id)),
@@ -66,7 +73,7 @@ export default async function OrderDetail({
         description={`${o.productTitleSnapshot} · ${label(o.orderType)} · ${new Date(o.createdAt).toLocaleString()}`}
       />
 
-      <div className="admin-order-workspace">
+      <div className="admin-order-workspace is-slim">
         {/* Left Column: Operations, Payment Approval, Bot Fulfillment */}
         <div className="admin-order-main">
           <section className="panel order-next-action-card" aria-label="Next action">
@@ -258,25 +265,28 @@ export default async function OrderDetail({
           </details>
         </div>
 
-        {/* Right Column: Live Customer Chat & Receipts */}
+        {/* Right column: the conversation lives in the chat page, not twice. */}
         <aside className="admin-order-chat-col">
-          {initialChatView ? (
-            <div className="panel admin-order-chat-panel">
-              <div className="admin-chat-header-row">
-                <div>
-                  <span className="eyebrow">CUSTOMER OPERATIONS ROOM</span>
-                  <h3>Live Chat & Slips</h3>
-                </div>
-                <Link
-                  prefetch={false}
-                  href={`/admin/chats/${conversation!.id}`}
-                  className="button button-outline button-sm"
-                  title="Open in full screen chat manager"
-                >
-                  Full View ↗
-                </Link>
-              </div>
-              <PortalChat initial={initialChatView} hideSidebar={true} />
+          {conversation ? (
+            <div className="panel order-chat-link-card">
+              <span className="eyebrow">CUSTOMER CHAT</span>
+              <h3>
+                {unread > 0 ? `${unread} unread ${unread === 1 ? "message" : "messages"}` : "Conversation"}
+              </h3>
+              {lastMessage && (
+                <p className="muted">
+                  {lastMessage.redactedAt
+                    ? "Message redacted"
+                    : lastMessage.body || "Attachment"}
+                </p>
+              )}
+              <Link
+                prefetch={false}
+                href={`/admin/chats/${conversation.id}`}
+                className="button button-primary"
+              >
+                Open chat and reply ↗
+              </Link>
             </div>
           ) : (
             <div className="panel admin-order-chat-panel admin-order-chat-empty">
@@ -284,6 +294,16 @@ export default async function OrderDetail({
               <h3>No Active Conversation</h3>
               <p>The customer hasn&apos;t opened a support chat for this order yet.</p>
             </div>
+          )}
+          <CustomerOrdersCard orders={otherOrders} />
+          {nextOrder && (
+            <Link
+              prefetch={false}
+              href={nextOrder.href}
+              className="button button-outline next-order-link"
+            >
+              Next: {nextOrder.orderNumber} · {stageTitle(nextOrder.stage)} →
+            </Link>
           )}
         </aside>
       </div>
