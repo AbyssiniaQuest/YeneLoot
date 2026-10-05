@@ -59,10 +59,10 @@ async function adminLogin(page: Page) {
   await page.getByRole("button", { name: "Sign in to admin" }).click();
   await expect(page).toHaveURL(/\/admin$/);
 }
-async function confirmCheckout(page: Page) {
+async function confirmCheckout(page: Page, epicName = "QA.Epic.Customer") {
   await page
     .getByLabel("Epic Games Display Name", { exact: true })
-    .fill("QA.Epic.Customer");
+    .fill(epicName);
   // Fortnite gift checkouts intentionally hide the extra-platform picker.
   const platformPicker = page.getByLabel("Add Another Platform");
   if ((await platformPicker.count()) > 0) {
@@ -743,7 +743,8 @@ test("staff approve a payment from the order chat with the icon, and the chat li
   const { username } = await signup(page);
   await page.goto("/games/cyberpunk-2077");
   await page.getByRole("link", { name: "Buy now", exact: true }).first().click();
-  const id = await confirmCheckout(page);
+  // A name of its own: checkout allows only a few orders per Epic name every 10 minutes.
+  const id = await confirmCheckout(page, `QA.Today.${Date.now().toString(36)}`);
   const paymentUrl = `/api/customer/orders/${id}/payment`;
   const chatId = (await (await page.request.get(paymentUrl)).json()).conversationId;
   await page.getByLabel("Transaction reference").fill(`QA-${crypto.randomUUID()}`.toUpperCase());
@@ -773,7 +774,7 @@ test("the admin home lists today's work, payments are decided in Orders, and the
   const { username } = await signup(page);
   await page.goto("/games/cyberpunk-2077");
   await page.getByRole("link", { name: "Buy now", exact: true }).first().click();
-  const id = await confirmCheckout(page);
+  const id = await confirmCheckout(page, `QA.Home.${Date.now().toString(36)}`);
   const paymentUrl = `/api/customer/orders/${id}/payment`;
   const chatId = (await (await page.request.get(paymentUrl)).json()).conversationId;
   await page.getByLabel("Transaction reference").fill(`QA-${crypto.randomUUID()}`.toUpperCase());
@@ -789,7 +790,7 @@ test("the admin home lists today's work, payments are decided in Orders, and the
   await expect(payments.getByText(username, { exact: true })).toBeVisible();
   // Chat quick replies fill the message box for editing.
   await admin.goto(`/admin/chats/${chatId}`);
-  await admin.getByRole("button", { name: "Add this bot as a friend" }).click();
+  await admin.getByRole("button", { name: "Add this Epic account as a friend" }).click();
   await expect(admin.locator("textarea.telegram-textarea")).toHaveValue(/friend request/);
   // The order page links to the chat instead of embedding a second copy.
   await admin.goto(`/admin/orders/${id}`);

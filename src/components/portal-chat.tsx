@@ -383,6 +383,13 @@ function PortalChatSession({
   };
 
   // Keyboard escape listener for lightbox and search
+  // The message box grows with what is typed (up to ~6 lines) and shrinks after sending.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [body]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -1286,7 +1293,7 @@ function PortalChatSession({
                     text: "Payment received ✅ Thank you! I'm preparing your order now.",
                   },
                   {
-                    label: "Add this bot as a friend",
+                    label: "Add this Epic account as a friend",
                     text: data.botName
                       ? `Please send a friend request to our Epic account "${data.botName}" and tell me once it's sent.`
                       : "Please send a friend request to our Epic account. I'll share its name in a moment.",

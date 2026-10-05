@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { UserNotification } from "@/lib/portal-types";
 import { portalPost } from "./portal-account";
 import { createBrowserClient } from "@supabase/ssr";
+import { Bell } from "lucide-react";
 export function PortalNotifications({ staff = false }: { staff?: boolean }) {
   const [data, setData] = useState<{
       unread: number;
@@ -66,7 +67,11 @@ export function PortalNotifications({ staff = false }: { staff?: boolean }) {
   }, [endpoint, staff]);
   return (
     <details className="portal-notifications">
-      <summary>Updates {data.unread > 0 && <b>{data.unread}</b>}</summary>
+      <summary aria-label={data.unread > 0 ? `Updates, ${data.unread} unread` : "Updates"}>
+        <Bell size={18} className="pn-icon" aria-hidden="true" />
+        <span className="pn-label">Updates</span>
+        {data.unread > 0 && <b>{data.unread}</b>}
+      </summary>
       <div className="panel portal-notification-list">
         <h3>Notifications</h3>
         {data.notifications.length ? (

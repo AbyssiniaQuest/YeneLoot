@@ -85,7 +85,7 @@ export async function POST(request: Request) {
     }
 
     if (!displayName) {
-      displayName = accountId ? `Epic_${accountId.slice(0, 6)}` : "Epic Bot";
+      displayName = accountId ? `Epic_${accountId.slice(0, 6)}` : "Epic account";
     }
 
     // From here on credentials only exist as ciphertext in state and notes.

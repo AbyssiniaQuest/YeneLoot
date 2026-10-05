@@ -372,7 +372,7 @@ async function evaluateBot(input: {
 }
 
 const NO_BOT_ADDED_MESSAGE =
-  "Not friends yet with our bots. Please add our bot account above to start.";
+  "Not friends yet with our Epic accounts. Please add our Epic account above to start.";
 
 /**
  * Live friendship check for a customer: every call asks Epic itself (account
@@ -535,7 +535,7 @@ export async function checkCustomerFriendship(
       : [
           {
             id: "primary-bot",
-            label: "Primary Bot",
+            label: "Primary Epic account",
             displayName: fallbackBotUsername,
             accountReference: creds.accountId,
             epicAccountId: creds.accountId,
@@ -734,11 +734,11 @@ export async function syncAccountFriendList(sellerAccountId?: string): Promise<{
   );
   const botAccountId =
     account?.epicAccountId || account?.accountReference || creds.accountId;
-  const botUsername = account?.displayName || creds.botUsername || "Epic Bot";
+  const botUsername = account?.displayName || creds.botUsername || "Epic account";
 
   if (!botAccountId) {
     throw new Error(
-      `No connected Epic Bot account found${sellerAccountId ? ` for "${sellerAccountId}"` : ""}. Please connect an Epic Bot account first.`,
+      `No connected Epic account found${sellerAccountId ? ` for "${sellerAccountId}"` : ""}. Please connect an Epic account first.`,
     );
   }
 

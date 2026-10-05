@@ -6,6 +6,7 @@ import {
   recordFriendship,
   verifyFriendship,
   sellerAvailable,
+  suggestSellerEpicAccount,
 } from "./epic-workflow";
 import { assertPermission } from "./permissions";
 import { giftOrderHealth } from "./gift-schedule";
@@ -300,4 +301,37 @@ export function orderQueue(
     return "friendship";
   if (o.paymentStatus !== "VERIFIED") return "customer";
   return "ready";
+}
+
+/**
+ * With seller assignment set to AUTO_ASSIGN, an order that reached the
+ * "assign a seller" step (approved, no Epic account yet; the same orders checkout assigns in this mode) gets one without
+ * a person: the account chosen when the order was placed (it already weighed
+ * free gifting slots), or the best available one. Orders that already have an
+ * Epic account are never changed. Returns how many orders were assigned.
+ */
+export function autoAssignWaitingSellers(s: State, now = new Date()): number {
+  if (s.settings.sellerAssignmentMode !== "AUTO_ASSIGN") return 0;
+  let assigned = 0;
+  for (const o of s.orders) {
+    if (o.sellerAccountId || orderQueue(s, o, now) !== "assignment") continue;
+    const planned = s.sellerAccounts.find(
+        (a) =>
+          a.id ===
+          s.orderRequirements.find((r) => r.orderId === o.id)
+            ?.suggestedSellerAccountId,
+      ),
+      pick =
+        planned && sellerAvailable(planned, o.customerRegion)
+          ? planned
+          : suggestSellerEpicAccount(s, o, now, o.orderType);
+    if (!pick) continue;
+    try {
+      assignSeller(s, o, pick.id, null, "Automatic assignment", false, now);
+      assigned++;
+    } catch {
+      // Left for a person; the Assign button stays available.
+    }
+  }
+  return assigned;
 }

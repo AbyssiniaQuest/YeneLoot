@@ -111,6 +111,25 @@ export function notifyPortal(
       createdAt: stamp(),
     });
 }
+/**
+ * The first staff member to act on an order (reply, decide its payment, assign
+ * its Epic account, deliver it) takes the conversation, so nobody has to press
+ * "Assign to me". An already-assigned conversation is never taken over.
+ */
+export function claimConversationForStaff(
+  s: State,
+  orderIds: string[],
+  staffId: string,
+) {
+  const now = stamp();
+  for (const orderId of orderIds) {
+    const c = s.conversations.find((item) => item.orderId === orderId);
+    if (c && !c.assignedStaffId) {
+      c.assignedStaffId = staffId;
+      c.assignedAt = now;
+    }
+  }
+}
 export function systemMessage(s: State, c: OrderConversation, body: string) {
   const now = stamp();
   s.chatMessages.push({
@@ -842,6 +861,7 @@ export function reviewPayment(
     "MANUAL",
     reason.trim(),
   );
+  claimConversationForStaff(s, v.orderIds, actor.id);
   if (!approved)
     v.failureReason =
       "Payment was not approved. Contact support for clarification before paying again.";

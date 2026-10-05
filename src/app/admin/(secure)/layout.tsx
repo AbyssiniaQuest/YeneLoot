@@ -53,8 +53,8 @@ export default async function AdminLayout({
               ? "DEVELOPMENT WORKSPACE · SAMPLE DATA"
               : "STORE OPERATIONS"}
           </span>
-          <Link href="/" target="_blank">
-            View storefront <ArrowUpRight size={15} />
+          <Link href="/" target="_blank" className="topbar-storefront" aria-label="View storefront">
+            <span className="topbar-storefront-label">View storefront</span> <ArrowUpRight size={15} />
           </Link>
         </header>
         <main id="main" className="admin-main">

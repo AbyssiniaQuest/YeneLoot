@@ -392,7 +392,7 @@ describe("Epic Live Friendship & 48-Hour Policy Verification", () => {
     );
     const first = await checkCustomerFriendship("LiveGamer");
     expect(first.status).toBe("NOT_FRIENDS");
-    expect(first.message).toContain("Not friends yet with our bots");
+    expect(first.message).toContain("Not friends yet with our Epic accounts");
     const summariesAfterFirst = calls.filter((c) => c.includes("/summary")).length;
     expect(summariesAfterFirst).toBe(2);
 

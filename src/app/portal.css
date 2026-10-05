@@ -3543,3 +3543,164 @@ details.order-payments-section.fold-card {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
+
+/* ==========================================================================
+   Mobile polish for the admin panel (phone widths only change layout, never data)
+   ========================================================================== */
+/* Grid children may shrink: stops wide content pushing a card past the screen edge. */
+.portal-workspace > *,
+.chat-aside-panel > *,
+.admin-order-workspace > *,
+.admin-order-main > * {
+  min-width: 0;
+}
+.chat-fact-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+/* The payment badge, approve and reject icons and the confirmation all sit in the
+   same row; the confirmation takes a full line underneath instead of squeezing. */
+.chat-fact-row .payment-quick-wrap {
+  display: contents;
+}
+.payment-quick-confirm {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  order: 10;
+}
+.payment-quick-confirm input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+.payment-quick-confirm .payment-quick-actions > * {
+  flex: 1 1 120px;
+  min-height: 44px;
+}
+.payment-quick-btn {
+  width: 40px;
+  height: 40px;
+}
+
+/* Composer: grows with the text (up to ~6 lines), never clipped, never hidden */
+.telegram-input-bar {
+  align-items: flex-end;
+}
+.telegram-input-container .telegram-textarea {
+  display: block;
+  min-height: 40px;
+  max-height: 140px;
+  overflow-y: auto;
+  font-size: 16px;
+  line-height: 1.4;
+  padding: 9px 6px;
+}
+@media (min-width: 800px) {
+  .telegram-input-container .telegram-textarea {
+    font-size: 0.9rem;
+  }
+}
+.telegram-input-container {
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+/* Quick replies: one compact row that scrolls sideways, so the keyboard keeps its room */
+.quick-replies {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 0 2px 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.quick-replies::-webkit-scrollbar {
+  display: none;
+}
+.quick-reply-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 34px;
+}
+
+.portal-notifications summary .pn-icon {
+  flex-shrink: 0;
+}
+.topbar-storefront .topbar-storefront-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  /* Top bar: Menu on the left; Updates (bell) and the storefront link grouped on the right */
+  .admin-topbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .admin-topbar .admin-menu-toggle {
+    order: 0;
+    min-height: 44px;
+    padding: 0 12px 0 8px;
+    border-radius: 12px;
+  }
+  .admin-topbar .portal-notifications {
+    order: 2;
+    margin-left: auto;
+  }
+  .admin-topbar .portal-notifications summary {
+    min-width: 44px;
+    justify-content: center;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid #2b2e32;
+  }
+  .admin-topbar .portal-notifications .pn-label {
+    display: none;
+  }
+  .admin-topbar > a.topbar-storefront {
+    order: 3;
+    margin-left: 0;
+    min-width: 44px;
+    justify-content: center;
+    border-radius: 12px;
+    border: 1px solid #2b2e32;
+  }
+  .admin-topbar .topbar-storefront-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+@media (max-width: 640px) {
+  /* Order page "next action": text above, button full width (no squeezed column) */
+  .order-next-action-card {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+  }
+  .order-next-action-card .button {
+    width: 100%;
+    justify-content: center;
+  }
+  .chat-order-summary {
+    padding: 14px;
+  }
+  .admin-chat-header-bar {
+    gap: 8px;
+  }
+  .admin-chat-header-bar .next-order-link {
+    flex: 1 1 100%;
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+/* The two-column order page rule (.is-slim) is more specific than the tablet
+   rule above, so it kept two columns on a phone and crushed the main column.
+   Same breakpoint as the original single-column rule. */
+@media (max-width: 1100px) {
+  .admin-order-workspace.is-slim {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

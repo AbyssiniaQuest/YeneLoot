@@ -7,6 +7,7 @@ import { hasDueWorkerJob } from "@/server/worker-queue";
 import { mutateState } from "@/server/repository";
 import { cleanAbandonedSessions } from "@/lib/portal-workflow";
 import { sendDailySummary } from "@/lib/daily-summary";
+import { autoAssignWaitingSellers } from "@/lib/manual-workflow";
 import { pruneNotifications } from "@/server/notification-cleanup";
 import { syncStaleBots } from "@/server/epic/bot-sync";
 import { cleanupStaleUnverifiedAccounts } from "@/server/customer-auth";
@@ -28,8 +29,9 @@ export async function POST(request: Request) {
       ensureShopFresh(),
       enrichStoredCatalogBatch(),
       mutateState((s) => cleanAbandonedSessions(s, 2), { gameIds: [] }),
-      // Once a day from 08:00 store time: a short "what is waiting" note for staff.
-      mutateState((s) => sendDailySummary(s), { gameIds: [] }).catch((e) => console.error("[worker] daily summary failed", e instanceof Error ? e.message : "unknown")),
+      // Once a day from 08:00 store time: a short "what is waiting" note for staff;
+      // and, in AUTO_ASSIGN mode, an Epic account for paid orders still waiting for one.
+      mutateState((s) => { sendDailySummary(s); autoAssignWaitingSellers(s); }, { gameIds: [] }).catch((e) => console.error("[worker] daily summary failed", e instanceof Error ? e.message : "unknown")),
       pruneNotifications(),
       cleanupStaleUnverifiedAccounts().catch((e) => console.error("[worker] stale account cleanup failed", e instanceof Error ? e.message : "unknown")),
       // Never let a slow Epic hold up payment verification below.

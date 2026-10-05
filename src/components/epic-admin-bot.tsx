@@ -63,11 +63,11 @@ export function EpicBotStatusCard() {
         throw new Error(data.error || "Connection test failed");
       }
       setTestResult(data);
-      toast.success("Epic Games Bot connected successfully!");
+      toast.success("Epic account connected successfully!");
       if (data.ok) {
         setStatus((prev) => ({
           isConfigured: true,
-          botUsername: data.botUsername || prev?.botUsername || "Epic Bot",
+          botUsername: data.botUsername || prev?.botUsername || "Epic account",
           accountId: data.accountId || prev?.accountId || null,
           hasActiveToken: true,
           tokenExpiresInMinutes: 480,
@@ -90,7 +90,7 @@ export function EpicBotStatusCard() {
       <div className="source-row">
         <div>
           <span className="eyebrow">EPIC GAMES OAUTH2 CLIENT</span>
-          <h2 style={{ margin: "4px 0 0" }}>Live Epic Bot Connection</h2>
+          <h2 style={{ margin: "4px 0 0" }}>Live Epic Account Connection</h2>
         </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           <span
@@ -122,7 +122,7 @@ export function EpicBotStatusCard() {
 
       <div className="account-metrics" style={{ marginTop: "12px" }}>
         <div>
-          <small>Bot Username</small>
+          <small>Epic account username</small>
           <strong style={{ fontSize: "1.1rem" }}>
             {status?.botUsername || "Not configured"}
           </strong>
@@ -169,7 +169,7 @@ export function EpicBotStatusCard() {
                 ✓ Epic Games connection verified
               </strong>
               <span>
-                Bot Account: <code>{testResult.accountId}</code> · Live Friends:{" "}
+                Epic account: <code>{testResult.accountId}</code> · Live Friends:{" "}
                 <strong>{testResult.friendsCount ?? 0}</strong> · Incoming
                 Pending Requests:{" "}
                 <strong>{testResult.incomingCount ?? 0}</strong>
@@ -302,7 +302,7 @@ export function AddEpicAccountModal({
           Connect Epic Games Account
         </DialogTitle>
         <DialogDescription className="help-text">
-          Authenticate a Fortnite bot account for gifting. Each bot operates independently with permanent authentication.
+          Authenticate a Fortnite Epic account for gifting. Each Epic account operates independently with permanent authentication.
         </DialogDescription>
 
         {error && (
@@ -377,7 +377,7 @@ export function AddEpicAccountModal({
                     lineHeight: 1.5,
                   }}
                 >
-                  Click below to open Epic Games in a new tab. Log into the bot
+                  Click below to open Epic Games in a new tab. Log into the Epic account
                   account you want to link:
                 </div>
 
@@ -498,7 +498,7 @@ export function AddEpicAccountModal({
                 <CheckCircle size={16} style={{ flexShrink: 0 }} />
                 <span>
                   <strong>Multi-Account Safe:</strong> Connects as a new
-                  independent bot. Existing accounts (like AbyQuest) remain
+                  independent Epic account. Existing accounts (like AbyQuest) remain
                   active and unaffected.
                 </span>
               </div>

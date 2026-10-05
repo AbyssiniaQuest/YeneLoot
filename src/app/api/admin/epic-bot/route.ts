@@ -41,7 +41,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            "No Epic Bot account has been connected yet. Click '+ Add Epic Account' in the top right to log in with your Epic Games account.",
+            "No Epic account has been connected yet. Click '+ Add Epic Account' in the top right to log in with your Epic Games account.",
         },
         { status: 400 },
       );
@@ -79,12 +79,12 @@ export async function POST(request: Request) {
       {
         ok: true,
         accountId: creds.accountId,
-        botUsername: creds.botUsername || "Epic Bot",
+        botUsername: creds.botUsername || "Epic account",
         friendsCount,
         incomingCount,
         outgoingCount,
         connectedAt: new Date().toISOString(),
-        message: "Epic Games Bot successfully authenticated and operational!",
+        message: "Epic account successfully authenticated and operational!",
       },
       { headers: { "Cache-Control": "no-store" } },
     );

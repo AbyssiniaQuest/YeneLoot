@@ -111,7 +111,7 @@ test("step 1 cards show only the bot name and a Copy button", async ({
   await copy.click();
   await expect(copy).toContainText("Copied! ✓");
   await expect(status(page)).toContainText(
-    "Not friends yet. Please add our bot account above on Epic Games / Fortnite to start.",
+    "Not friends yet. Please add our Epic account above on Epic Games / Fortnite to start.",
   );
   await noSlotTalk(page);
 });

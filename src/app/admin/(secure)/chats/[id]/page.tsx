@@ -155,7 +155,7 @@ export default async function Chat({
 
                 <div className="chat-fact-row">
                   <span className="muted">Payment:</span>
-                  <div className="payment-quick">
+                  <div className="payment-quick payment-quick-wrap">
                     {receipt && (
                       <a
                         className="payment-receipt-thumb"

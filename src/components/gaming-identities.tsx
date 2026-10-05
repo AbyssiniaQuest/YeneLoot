@@ -388,7 +388,7 @@ export function GamingIdentityFields({
               <div className="epic-status-header">
                 <UserPlus size={16} />
                 <span>
-                  Not friends yet. Please add our bot account above on Epic Games / Fortnite to start.
+                  Not friends yet. Please add our Epic account above on Epic Games / Fortnite to start.
                 </span>
               </div>
               <p>

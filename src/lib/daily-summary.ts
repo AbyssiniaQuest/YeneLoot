@@ -63,7 +63,7 @@ export function buildDailySummary(
     `Check payment: ${count("payment")}${count("payment") ? ` (oldest ${ageLabel(oldest("payment"))})` : ""}`,
     `Ready to deliver: ${count("ready")}${count("ready") ? ` (oldest ${ageLabel(oldest("ready"))})` : ""}`,
     `Problems: ${count("problem")}`,
-    `Needs review or a bot: ${count("review")}`,
+    `Needs review or an Epic account: ${count("review")}`,
     `Waiting on customers: ${count("waiting")}`,
     `Unpaid (no payment sent yet): ${unpaid.length}`,
     stuckOldest

@@ -10,7 +10,7 @@ import { sellerNotes } from "@/lib/epic-accounts";
 import type { SellerEpicAccount } from "@/lib/epic-types";
 
 /**
- * Envelope for Epic bot credentials (device id, device secret, launcher auth).
+ * Envelope for Epic account credentials (device id, device secret, launcher auth).
  *
  *   enc:<keyId>:<iv>:<authTag>:<ciphertext>      (base64url parts, AES-256-GCM)
  *
@@ -83,7 +83,7 @@ function currentKey(): { id: string; key: Buffer } {
     };
   if (isDemo()) return { id: DEV_KEY_ID, key: DEV_ONLY_KEY };
   throw new EpicCredentialError(
-    "EPIC_CREDENTIAL_KEY is not configured. Set it (32 random bytes, base64) before saving or using Epic bot credentials.",
+    "EPIC_CREDENTIAL_KEY is not configured. Set it (32 random bytes, base64) before saving or using Epic account credentials.",
   );
 }
 
@@ -280,7 +280,7 @@ function accountNeedsSealing(account: StoredAccount) {
 }
 
 /**
- * One-time (idempotent) migration: finds Epic bot credentials still stored as
+ * One-time (idempotent) migration: finds Epic account credentials still stored as
  * plaintext (in the credential fields or inside `notes`) and re-saves them as
  * ciphertext through the normal state helpers. Values sealed with a retired
  * key are re-sealed with the current one. A second run changes nothing.

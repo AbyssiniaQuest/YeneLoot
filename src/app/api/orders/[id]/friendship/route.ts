@@ -157,7 +157,7 @@ export async function POST(
         newStatus: o.status,
         adminId: customer?.id || "guest",
         note: autoVerified
-          ? "Customer confirmed friend request; Epic 48h eligibility verified automatically by Epic Bot"
+          ? "Customer confirmed friend request; Epic 48h eligibility verified automatically by Epic"
           : epicAnswered
             ? "Customer confirmed friend request; Epic reports the waiting period is still running"
             : "Customer confirmed friend request but Epic could not confirm it; their claimed time was not used and the wait counts from now. Staff must verify it with a note.",

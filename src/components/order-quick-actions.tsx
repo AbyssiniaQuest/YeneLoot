@@ -7,7 +7,7 @@ import { adminPost } from "./admin-forms";
 
 /**
  * The three things needed to deliver from a phone: copy the customer's Epic
- * name, see which bot to send from, and mark the order delivered.
+ * name, see which Epic account to send from, and mark the order delivered.
  */
 export function OrderQuickActions({
   orderId,
@@ -32,7 +32,7 @@ export function OrderQuickActions({
       )}
       <CopyableValue
         value={botName || "Not assigned yet"}
-        label="Send from bot"
+        label="Send from Epic account"
       />
       {canComplete && (
         <div className="quick-complete">

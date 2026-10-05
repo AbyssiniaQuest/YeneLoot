@@ -500,7 +500,7 @@ export class EpicAuthClient {
     const creds = await getResolvedEpicBotCredentials(targetAccountIdentifier);
     if (!creds.isConfigured) {
       throw new Error(
-        "Epic Bot device credentials are not configured. Click '+ Add Epic Account' in Fulfillment to connect your Epic account.",
+        "Epic account device credentials are not configured. Click '+ Add Epic Account' in Fulfillment to connect your Epic account.",
       );
     }
     const cacheKey = creds.accountId || "default";
@@ -543,7 +543,7 @@ export class EpicAuthClient {
     const creds = credsInput || (await getResolvedEpicBotCredentials());
     if (!creds.isConfigured) {
       throw new Error(
-        "Epic Bot device credentials are not configured. Click '+ Add Epic Account' in Fulfillment to connect your Epic account.",
+        "Epic account device credentials are not configured. Click '+ Add Epic Account' in Fulfillment to connect your Epic account.",
       );
     }
 
