@@ -348,20 +348,22 @@ export function CheckoutForm({
               <input name="website" tabIndex={-1} autoComplete="off" />
             </label>
           </div>
-          {product.instructions && (
+          {type !== "FORTNITE_GIFT" && product.instructions && (
             <p className="notice preserve-lines">{product.instructions}</p>
           )}
-          <p className="notice">
-            {needsRegionConfirmation
-              ? text(
-                  settings.ethiopianAccountNoticeText ||
-                    "This service is for Ethiopian Epic accounts. We confirm account eligibility manually. Your order and delivery conversation stay in your YeneLoot account.",
-                )
-              : text(
-                  settings.fortniteGiftingNoticeText ||
-                    "Fortnite Item Shop gifts can be received on accounts of any region. We confirm friendship and gifting eligibility manually. Your order and delivery conversation stay in your YeneLoot account.",
-                )}
-          </p>
+          {type !== "FORTNITE_GIFT" && (
+            <p className="notice">
+              {needsRegionConfirmation
+                ? text(
+                    settings.ethiopianAccountNoticeText ||
+                      "This service is for Ethiopian Epic accounts. We confirm account eligibility manually. Your order and delivery conversation stay in your YeneLoot account.",
+                  )
+                : text(
+                    settings.fortniteGiftingNoticeText ||
+                      "Fortnite Item Shop gifts can be received on accounts of any region. We confirm friendship and gifting eligibility manually. Your order and delivery conversation stay in your YeneLoot account.",
+                  )}
+            </p>
+          )}
           <div className="sticky-cta-bar">
             <Button
               type="submit"

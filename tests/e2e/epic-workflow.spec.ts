@@ -60,7 +60,10 @@ test("Fortnite gifts do not require Ethiopian account confirmation while Epic ga
   await page.goto("/checkout/FORTNITE_GIFT/v2%3A%2Fmock-shop-1");
   await expect(
     page.getByText("Fortnite Item Shop gifts can be received on accounts of any region"),
-  ).toBeVisible();
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("Epic gifting may require an established friendship."),
+  ).toHaveCount(0);
   await page
     .getByLabel("Epic Games Display Name", { exact: true })
     .fill("FortnitePlayerQA");
