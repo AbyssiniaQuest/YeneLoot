@@ -1530,6 +1530,18 @@ a {
   margin: 0;
   line-height: 1.4;
 }
+.cart-item .cart-leaving {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: #ffd27a;
+  background: #ffb52e1a;
+  border: 1px solid #ffb52e40;
+  font-weight: 600;
+}
 .cart-item .field-error {
   color: var(--danger);
 }

@@ -41,3 +41,41 @@ describe("public cart quote", () => {
     expect(publicQuoteItem(closed, { type: "GAME", productId: game.id }).available).toBe(false);
   });
 });
+
+describe("Item Shop lines in the cart", () => {
+  const base = createSeed();
+  const item = base.shopItems.find((i) => i.isGiftable !== false)!;
+  const now = new Date("2026-10-05T12:00:00Z");
+  const withOut = (outDate: string | null, extra: Record<string, unknown> = {}) => ({
+    ...base,
+    shopItems: base.shopItems.map((i) => (i.id === item.id ? { ...i, outDate, ...extra } : i)),
+  });
+  const quote = (state: typeof base) =>
+    publicQuoteItem(state, { type: "FORTNITE_GIFT", productId: item.id }, now);
+
+  it("warns on the last day: the item leaves within 24 hours", () => {
+    const q = quote(withOut("2026-10-06T00:00:00Z"));
+    expect(q.available).toBe(true);
+    expect(q).toMatchObject({ leavingToday: true });
+  });
+
+  it("does not warn when the item stays for days or has no leave date", () => {
+    expect(quote(withOut("2026-10-08T00:00:00Z"))).toMatchObject({ available: true, leavingToday: false });
+    expect(quote(withOut(null))).toMatchObject({ available: true, leavingToday: false });
+  });
+
+  it("marks an item that has left the shop as unavailable so the cart drops it", () => {
+    expect(quote(withOut("2026-10-05T11:00:00Z"))).toEqual({
+      id: item.id,
+      type: "FORTNITE_GIFT",
+      available: false,
+    });
+    expect(quote({ ...base, shopItems: base.shopItems.filter((i) => i.id !== item.id) }).available).toBe(false);
+    expect(quote(withOut(null, { isGiftable: false })).available).toBe(false);
+  });
+
+  it("never adds the warning field to games", () => {
+    const game = base.games.find((g) => base.platforms.some((p) => p.id === g.platformId && p.isEnabled))!;
+    expect(publicQuoteItem(base, { type: "GAME", productId: game.id })).not.toHaveProperty("leavingToday");
+  });
+});

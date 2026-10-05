@@ -9,7 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShoppingBag, Plus, Trash2, ArrowRight } from "lucide-react";
+import { ShoppingBag, Plus, Trash2, ArrowRight, Clock } from "lucide-react";
 import { toast } from "sonner";
 import type { CartDisplayLine, CartLine } from "@/lib/workflow-types";
 import type { FulfillmentMode } from "@/lib/types";
@@ -42,6 +42,31 @@ function write(lines: CartDisplayLine[]) {
   } catch {}
   window.dispatchEvent(new Event(EVENT));
 }
+function readLines(): CartDisplayLine[] {
+  try {
+    const data = JSON.parse(snapshot());
+    return Array.isArray(data) ? (data as CartDisplayLine[]) : [];
+  } catch {
+    return [];
+  }
+}
+/**
+ * Item Shop items leave with the daily shop refresh. Drops the given gift
+ * lines from the saved cart and tells the customer why.
+ */
+function dropLeftShopItems(gone: CartLine[]) {
+  if (!gone.length) return;
+  const current = readLines(),
+    removed = current.filter((l) => gone.some((g) => same(g, l)));
+  if (!removed.length) return;
+  write(current.filter((l) => !gone.some((g) => same(g, l))));
+  toast.info(
+    removed.length === 1
+      ? `${removed[0].title} left the Item Shop, so we removed it from your cart.`
+      : `${removed.length} items left the Item Shop, so we removed them from your cart.`,
+  );
+}
+let lastShopCheck = { key: "", at: 0 };
 type CartContextValue = {
   lines: CartDisplayLine[];
   add: (line: CartDisplayLine) => void;
@@ -76,6 +101,43 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return [];
       }
     }, [raw]);
+  // On every visit, check the Item Shop lines against today's shop (cheap, and
+  // the answer only changes when the shop refreshes, once a day).
+  const giftKey = useMemo(
+    () =>
+      JSON.stringify(
+        lines
+          .filter((l) => l.type === "FORTNITE_GIFT")
+          .map((l) => ({ type: l.type, productId: l.productId })),
+      ),
+    [lines],
+  );
+  useEffect(() => {
+    if (giftKey === "[]") return;
+    const now = Date.now();
+    if (lastShopCheck.key === giftKey && now - lastShopCheck.at < 5 * 60_000)
+      return;
+    lastShopCheck = { key: giftKey, at: now };
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/cart/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lines: JSON.parse(giftKey) }),
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { items?: Quoted[] };
+        dropLeftShopItems(
+          (data.items ?? [])
+            .filter((i) => i.type === "FORTNITE_GIFT" && i.available === false)
+            .map((i) => ({ type: i.type, productId: i.id })),
+        );
+      } catch {}
+    })();
+    return () => controller.abort();
+  }, [giftKey]);
   return (
     <CartContext.Provider
       value={{
@@ -159,6 +221,8 @@ type Quoted = {
   total: number;
   mode: FulfillmentMode;
   available: boolean;
+  /** Item Shop gifts only: the item leaves within a day (its last day). */
+  leavingToday?: boolean;
 };
 export function CartPage() {
   const cart = useCart();
@@ -184,6 +248,11 @@ export function CartPage() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
         setQuote(data.items);
+        dropLeftShopItems(
+          (data.items as Quoted[])
+            .filter((i) => i.type === "FORTNITE_GIFT" && i.available === false)
+            .map((i) => ({ type: i.type, productId: i.id })),
+        );
       } catch (e) {
         if (!controller.signal.aborted)
           setError(e instanceof Error ? e.message : "Could not update prices");
@@ -236,6 +305,11 @@ export function CartPage() {
                   <strong>{etb(current?.total ?? line.estimate)}</strong>
                   {current?.available === false && (
                     <small className="field-error">Currently unavailable</small>
+                  )}
+                  {current?.leavingToday && (
+                    <small className="cart-leaving" role="status">
+                      <Clock size={13} aria-hidden="true" /> Leaving today
+                    </small>
                   )}
                   {current?.mode && (
                     <small>
