@@ -74,8 +74,8 @@ export const customerUsername = z
     /^[a-z][a-z0-9_]{2,23}$/,
     "Use 3–24 letters, numbers or underscores, starting with a letter",
   );
-// Owner decision: customers need at least 6 characters (Supabase Auth's own
-// minimum password length must be 6 or lower), and no very common passwords.
+// Owner decision: customers need at least 8 characters (Supabase Auth's own
+// minimum password length must be 8 or lower), and no very common passwords.
 export const customerPassword = z
   .string()
   .min(MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT)

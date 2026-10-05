@@ -1,6 +1,6 @@
-// Customer password rule (owner decision: 6 to 128 characters, no common
+// Customer password rule (owner decision: 8 to 128 characters, no common
 // passwords). Staff and admin passwords follow their own, stricter rules.
-export const MIN_PASSWORD_LENGTH = 6;
+export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 export const PASSWORD_RULE_TEXT = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
 export const PASSWORD_TOO_SHORT = `Use at least ${MIN_PASSWORD_LENGTH} characters for your password`;

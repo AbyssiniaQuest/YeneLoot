@@ -16,6 +16,7 @@ import type { FulfillmentMode } from "@/lib/types";
 import { Button } from "./ui/button";
 import AssetImage from "./asset-image";
 import { etb } from "@/lib/utils";
+import { MAX_CART_LINES } from "@/lib/cart-limits";
 const KEY = "yeneloot-request-cart-v1",
   EVENT = "yeneloot-cart-change";
 let volatile = "[]";
@@ -69,7 +70,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
                   typeof x.image === "string" &&
                   typeof x.estimate === "number",
               )
-              .slice(0, 20) as CartDisplayLine[])
+              .slice(0, MAX_CART_LINES) as CartDisplayLine[])
           : [];
       } catch {
         return [];
@@ -84,8 +85,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             toast.info("This item is already in your cart");
             return;
           }
-          if (lines.length >= 20) {
-            toast.error("You can request up to 20 products at once");
+          if (lines.length >= MAX_CART_LINES) {
+            toast.error(`You can request up to ${MAX_CART_LINES} products at once`);
             return;
           }
           write([...lines, line]);

@@ -18,7 +18,7 @@ export async function POST(request: Request) {
       perIp: [240, 60],
       global: [1200, 60],
     });
-    // cartLinesSchema allows at most 20 lines (the cart's own limit).
+    // cartLinesSchema allows at most MAX_CART_LINES (8) lines (the cart's own limit).
     const { lines } = z
         .object({ lines: cartLinesSchema })
         .strict()

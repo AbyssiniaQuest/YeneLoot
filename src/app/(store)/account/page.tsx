@@ -2,6 +2,7 @@ import Link from "next/link";
 import { customerPage } from "@/server/portal-page";
 import { readOperationalState as readState } from "@/server/repository";
 import { unreadCount } from "@/lib/portal-workflow";
+import { isGeneratedLoginEmail } from "@/lib/customer-identity";
 export default async function Account() {
   const customer = await customerPage(),
     s = await readState(),
@@ -11,8 +12,33 @@ export default async function Account() {
       (o) =>
         !["COMPLETED", "CANCELLED", "FAILED", "REFUNDED"].includes(o.status),
     );
+  // A username-only account has no real email yet: invite the customer to add
+  // one now or at any later time (it also makes password recovery possible).
+  const loginMapping = s.customerAuth.find((a) => a.customerId === customer.id),
+    needsEmail =
+      !loginMapping?.recoveryEmail ||
+      isGeneratedLoginEmail(loginMapping.recoveryEmail);
   return (
     <>
+      {needsEmail && (
+        <section className="panel form-stack" aria-label="Add an email">
+          <h2>Add an email to your account</h2>
+          <p>
+            You signed up with a username only, so we can&apos;t reset your
+            password if you forget it. Add and verify an email whenever you
+            like. Your username and password keep working.
+          </p>
+          <div className="portal-actions">
+            <Link
+              prefetch={false}
+              className="button button-primary"
+              href="/account/security"
+            >
+              Add email
+            </Link>
+          </div>
+        </section>
+      )}
       <div className="portal-stats">
         <Link prefetch={false} className="panel" href="/account/orders">
           <strong>{active.length}</strong>

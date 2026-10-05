@@ -523,7 +523,7 @@ test("sign-in and create-account tabs keep typed values and the password can be 
   const password = page.getByLabel("Password", { exact: true });
   await expect(password).toHaveValue("hunter-two");
   // The rule sits above the field and is linked to it.
-  await expect(page.locator("#auth-password-hint")).toHaveText("Use at least 6 characters.");
+  await expect(page.locator("#auth-password-hint")).toHaveText("Use at least 8 characters.");
   await expect(password).toHaveAttribute("aria-describedby", /auth-password-hint/);
   expect(
     await page.evaluate(() => {
@@ -561,8 +561,8 @@ test("common and short passwords are refused with friendly inline messages", asy
   await page.getByRole("button", { name: "Create account & continue" }).click();
   await expect(page.getByText("Choose a less common password")).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("aria-invalid", "true");
-  // Six characters is enough when the password is not on the common list.
-  await page.getByLabel("Password", { exact: true }).fill("k9#mQ2");
+  // Eight characters is enough when the password is not on the common list.
+  await page.getByLabel("Password", { exact: true }).fill("k9#mQ2xv");
   await page.getByRole("button", { name: "Create account & continue" }).click();
   await expect(page).toHaveURL(/\/account$/);
   // The server also enforces it, whatever the browser sends.
@@ -571,7 +571,13 @@ test("common and short passwords are refused with friendly inline messages", asy
     data: { action: "signup", email: `weak2_${id}@example.test`, password: "12345" },
   });
   expect(weak.status()).toBe(400);
-  expect((await weak.json()).error).toMatch(/at least 6 characters/);
+  expect((await weak.json()).error).toMatch(/at least 8 characters/);
+  const sevenChars = await page.request.post("/api/customer/auth", {
+    headers,
+    data: { action: "signup", email: `weak3_${id}@example.test`, password: "k9#mQ2x" },
+  });
+  expect(sevenChars.status()).toBe(400);
+  expect((await sevenChars.json()).error).toMatch(/at least 8 characters/);
 });
 
 test("generated usernames are unique and the profile shows them", async ({ page, browser }) => {
@@ -604,7 +610,7 @@ test("username-only sign-up needs the explicit choice and keeps working", async 
   // The server refuses a username-only account without the explicit choice.
   const refused = await page.request.post("/api/customer/auth", {
     headers,
-    data: { action: "signup", username: `qa_${crypto.randomUUID().slice(0, 10).replaceAll("-", "")}`, password: "k9#mQ2x" },
+    data: { action: "signup", username: `qa_${crypto.randomUUID().slice(0, 10).replaceAll("-", "")}`, password: "k9#mQ2xv" },
   });
   expect(refused.status()).toBe(400);
 });
@@ -620,7 +626,7 @@ test("Security page: add an email later, sign out of all devices, show new passw
   await expect(newPassword).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Show new password" }).click();
   await expect(newPassword).toHaveAttribute("type", "text");
-  await expect(page.locator("#security-new-password-hint")).toHaveText("Use at least 6 characters.");
+  await expect(page.locator("#security-new-password-hint")).toHaveText("Use at least 8 characters.");
   // Add an email (demo mode saves it without sending mail).
   const email = `${credentials.username}@example.test`;
   await page.getByLabel("Email address").fill(email);

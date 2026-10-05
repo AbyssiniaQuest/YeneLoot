@@ -16,6 +16,7 @@ import type { CartLine } from "./workflow-types";
 import { defaultFlags } from "./epic-defaults";
 import type { RequirementFlags } from "./epic-types";
 import { nextTelegramContact } from "./support-routing";
+import { MAX_CART_LINES } from "./cart-limits";
 export const cartLinesSchema = z
   .array(
     z
@@ -26,7 +27,7 @@ export const cartLinesSchema = z
       .strict(),
   )
   .min(1)
-  .max(20)
+  .max(MAX_CART_LINES)
   .refine(
     (lines) =>
       new Set(lines.map((l) => l.type + ":" + l.productId)).size ===
