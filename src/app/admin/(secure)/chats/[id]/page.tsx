@@ -5,9 +5,18 @@ import { requireAdmin } from "@/server/auth";
 import { readOperationalState as readState } from "@/server/repository";
 import { conversationView } from "@/server/portal-view";
 import { availabilityApproved } from "@/lib/manual-workflow";
-import { activeFriendship, orderRequirements } from "@/lib/epic-workflow";
+import {
+  activeFriendship,
+  orderRequirements,
+  suggestSellerEpicAccount,
+} from "@/lib/epic-workflow";
 import { PortalChat } from "@/components/portal-chat";
-import { ConversationTools } from "@/components/portal-admin";
+import { ConversationTools, PaymentQuickReview } from "@/components/portal-admin";
+import { OrderQuickActions, AssignBotButton } from "@/components/order-quick-actions";
+import { orderQueue } from "@/lib/manual-workflow";
+import { orderNextStep } from "@/lib/order-stage";
+import { paymentTone } from "@/lib/order-badges";
+import { hasPermission } from "@/lib/permissions";
 import { CopyButton } from "@/components/copyable-value";
 import { etb, label } from "@/lib/utils";
 
@@ -36,6 +45,30 @@ export default async function Chat({
               activeFriendship(s, order)?.status !== "VERIFIED"
             ? "Verify the assigned Epic friendship before sending delivery."
             : null;
+
+  // Everything needed to act on the order without leaving the chat.
+  const open = Boolean(
+      order && !["COMPLETED", "CANCELLED", "REFUNDED"].includes(order.status),
+    ),
+    openPayment = order
+      ? s.paymentVerifications
+          .filter(
+            (v) =>
+              (v.orderId === order.id || v.orderIds?.includes(order.id)) &&
+              !["VERIFIED", "REJECTED"].includes(v.status),
+          )
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      : undefined,
+    canReviewPayments = hasPermission(admin.role, "payments"),
+    queue = order ? orderQueue(s, order) : null,
+    nextStep = order ? orderNextStep(s, order) : "",
+    suggestedBot =
+      order && queue === "assignment"
+        ? suggestSellerEpicAccount(s, order, new Date(), order.orderType)
+        : null,
+    botName = order
+      ? s.sellerAccounts.find((a) => a.id === order.sellerAccountId)?.displayName
+      : undefined;
 
   return (
     <>
@@ -77,7 +110,7 @@ export default async function Chat({
                   </Link>
                 </div>
 
-                {order.epicUsername && (
+                {order.epicUsername && !(open) && (
                   <div className="chat-fact-row">
                     <span className="muted">Epic Username:</span>
                     <div className="epic-copy-inline">
@@ -89,17 +122,22 @@ export default async function Chat({
 
                 <div className="chat-fact-row">
                   <span className="muted">Payment:</span>
-                  <span
-                    className={`status-badge ${
-                      order.paymentStatus === "VERIFIED"
-                        ? "status-badge-green"
-                        : order.paymentStatus === "REJECTED"
-                          ? "status-badge-red"
-                          : "status-badge-yellow"
-                    }`}
-                  >
-                    {label(order.paymentStatus)}
-                  </span>
+                  <div className="payment-quick">
+                    <span
+                      className={`status-badge status-badge-${paymentTone(order.paymentStatus)}`}
+                    >
+                      {label(order.paymentStatus)}
+                    </span>
+                    {openPayment && canReviewPayments && (
+                      <PaymentQuickReview
+                        verificationId={openPayment.id}
+                        status={openPayment.status}
+                        reference={openPayment.transactionReference}
+                        amount={openPayment.expectedAmountEtb}
+                        sender={openPayment.senderName ?? null}
+                      />
+                    )}
+                  </div>
                 </div>
 
                 <div className="chat-fact-row">
@@ -109,7 +147,26 @@ export default async function Chat({
                   </span>
                 </div>
               </div>
+              {open && <p className="chat-next-step">{nextStep}</p>}
             </section>
+          )}
+
+          {order && open && order.epicUsername && (
+            <OrderQuickActions
+              orderId={order.id}
+              epicUsername={order.epicUsername}
+              botName={botName}
+              canComplete={queue === "ready"}
+              needsConfirmation={Boolean(order.customerId)}
+            />
+          )}
+
+          {order && suggestedBot && (
+            <AssignBotButton
+              orderId={order.id}
+              sellerAccountId={suggestedBot.id}
+              botName={suggestedBot.displayName}
+            />
           )}
 
           <ConversationTools

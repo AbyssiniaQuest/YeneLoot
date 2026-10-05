@@ -731,3 +731,33 @@ test("a customer can correct a payment reference and send an optional screenshot
   ).toBeVisible();
   await adminContext.close();
 });
+test("staff approve a payment from the order chat with the icon, and the chat list leads with the username", async ({ page, browser }) => {
+  test.setTimeout(120000);
+  const { username } = await signup(page);
+  await page.goto("/games/cyberpunk-2077");
+  await page.getByRole("link", { name: "Buy now", exact: true }).first().click();
+  const id = await confirmCheckout(page);
+  const paymentUrl = `/api/customer/orders/${id}/payment`;
+  const chatId = (await (await page.request.get(paymentUrl)).json()).conversationId;
+  await page.getByLabel("Transaction reference").fill(`QA-${crypto.randomUUID()}`.toUpperCase());
+  await page.getByRole("button", { name: /Submit reference/ }).click();
+  await expect(page.getByRole("heading", { name: /Waiting for Manual Review/ })).toBeVisible();
+  const adminContext = await browser.newContext(),
+    admin = await adminContext.newPage();
+  await adminLogin(admin);
+  await admin.goto(`/admin/chats/${chatId}`);
+  // The chat list names the customer first; the order number stays beside it.
+  const active = admin.locator(".telegram-sidebar-item.active");
+  await expect(active.locator(".telegram-item-user strong")).toHaveText(username);
+  await expect(active.locator(".telegram-item-user small")).toContainText("YL-");
+  // Approve with the icon, after a confirmation.
+  await admin.getByRole("button", { name: "Approve payment" }).click();
+  await expect(admin.getByRole("group", { name: "Confirm payment decision" })).toBeVisible();
+  await admin.getByRole("button", { name: "Confirm approve" }).click();
+  await expect(admin.getByText("Payment approved", { exact: true })).toBeVisible();
+  // The same record the Payments page uses is now verified, and the order follows.
+  expect((await (await page.request.get(paymentUrl)).json()).verification.status).toBe("VERIFIED");
+  await expect(admin.locator(".chat-order-facts .status-badge-green")).toHaveText(/Verified/i);
+  await expect(admin.getByRole("button", { name: "Approve payment" })).toHaveCount(0);
+  await adminContext.close();
+});

@@ -560,6 +560,7 @@ function PortalChatSession({
     return list.filter(
       (item) =>
         item.orderNumber.toLowerCase().includes(q) ||
+        (item.customerUsername ?? "").toLowerCase().includes(q) ||
         item.productTitle.toLowerCase().includes(q) ||
         item.lastMessageText.toLowerCase().includes(q),
     );
@@ -754,7 +755,14 @@ function PortalChatSession({
                   </div>
                   <div className="telegram-item-content">
                     <div className="telegram-item-top">
-                      <span className="telegram-item-ref">{item.orderNumber}</span>
+                      {staff && item.customerUsername ? (
+                        <span className="telegram-item-ref telegram-item-user">
+                          <strong>{item.customerUsername}</strong>
+                          <small>{item.orderNumber}</small>
+                        </span>
+                      ) : (
+                        <span className="telegram-item-ref">{item.orderNumber}</span>
+                      )}
                       <time className="telegram-item-time">
                         {formatSidebarTime(item.lastMessageAt)}
                       </time>

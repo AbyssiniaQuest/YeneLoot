@@ -76,6 +76,12 @@ export function conversationView(
           : conv.orderId
             ? `#YL-${conv.orderId.slice(0, 7)}`
             : "Support",
+        // Staff find a customer by their unique username; customers do not need it.
+        customerUsername:
+          actor.kind === "ADMIN"
+            ? (s.customerProfiles.find((p) => p.id === conv.customerId)
+                ?.username ?? null)
+            : null,
         productTitle: convOrder?.productTitleSnapshot || conv.topic,
         productImage: convOrder?.productImageSnapshot || null,
         status: convOrder ? convOrder.status : conv.status,

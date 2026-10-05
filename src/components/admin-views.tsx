@@ -17,6 +17,13 @@ import type { State, Order, Game } from "@/lib/types";
 import { calculateAnalytics, friendshipLabel } from "@/lib/business";
 import { calculateGameEtbPrice, overlappingRules } from "@/lib/pricing";
 import { etb, usd, label } from "@/lib/utils";
+import type { OrderStage } from "@/lib/order-stage";
+import {
+  paymentTone,
+  stageTone,
+  doneLabel,
+  deliveredWithoutVerifiedPayment,
+} from "@/lib/order-badges";
 import {
   EntityEditor,
   DeleteRecord,
@@ -116,10 +123,13 @@ export function getOrderQueueIndicator(o: Order): {
 export function OrderTable({
   orders,
   stages,
+  stageIds,
 }: {
   orders: Order[];
   /** order id -> stage title; shown instead of the raw order status. */
   stages?: Record<string, string>;
+  /** order id -> stage id; colours the Stage badge by what happens next. */
+  stageIds?: Record<string, OrderStage>;
 }) {
   return (
     <div className="table-scroll">
@@ -163,17 +173,31 @@ export function OrderTable({
                 <td className="nowrap">{etb(o.etbTotal)}</td>
                 <td>
                   <span
-                    className={`status-badge status-badge-${indicator.color}`}
+                    className={`status-badge status-badge-${
+                      stageIds?.[o.id]
+                        ? stageTone(stageIds[o.id], o)
+                        : indicator.color
+                    }`}
                   >
-                    {stages?.[o.id] ?? label(o.status)}
+                    {stageIds?.[o.id] === "done"
+                      ? doneLabel(o)
+                      : (stages?.[o.id] ?? label(o.status))}
                   </span>
                 </td>
                 <td>
                   <span
-                    className={`status-badge status-badge-${indicator.color}`}
+                    className={`status-badge status-badge-${paymentTone(o.paymentStatus)}`}
                   >
                     {label(o.paymentStatus)}
                   </span>
+                  {deliveredWithoutVerifiedPayment(o) && (
+                    <small
+                      className="payment-unverified-note"
+                      title="This order was delivered, but its payment was never marked verified. Check it in Payments."
+                    >
+                      ⚠ Delivered, payment not verified
+                    </small>
+                  )}
                   {(o.status === "MANUAL_REVIEW" || o.paymentStatus === "MANUAL_REVIEW") && o.failureReason && (
                     <small style={{ display: "block", color: "var(--color-danger, #ef4444)", marginTop: "3px", fontSize: "0.75rem" }}>
                       {o.failureReason}

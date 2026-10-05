@@ -74,3 +74,45 @@ export function OrderQuickActions({
     </section>
   );
 }
+
+/** One tap to give the order the best available Epic account (the same rule as automatic assignment). */
+export function AssignBotButton({
+  orderId,
+  sellerAccountId,
+  botName,
+}: {
+  orderId: string;
+  sellerAccountId: string;
+  botName: string;
+}) {
+  const [busy, setBusy] = useState(false),
+    router = useRouter();
+  return (
+    <section className="panel order-quick-actions" aria-label="Assign Epic account">
+      <button
+        type="button"
+        className="button button-primary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await adminPost("/api/admin/orders", {
+              orderId,
+              action: "assign-seller",
+              sellerAccountId,
+              note: "Assigned from the order chat",
+            });
+            toast.success(`${botName} assigned`);
+            router.refresh();
+          } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Update failed");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Assigning…" : `Assign ${botName}`}
+      </button>
+    </section>
+  );
+}

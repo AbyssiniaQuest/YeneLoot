@@ -361,6 +361,9 @@ export default async function AdminSection({
             stages={Object.fromEntries(
               orders.map((o) => [o.id, stageTitle[stageById.get(o.id)!]]),
             )}
+            stageIds={Object.fromEntries(
+              orders.map((o) => [o.id, stageById.get(o.id)!]),
+            )}
           />
         </div>
         <div className="pagination">

@@ -3257,3 +3257,82 @@ details.order-payments-section.fold-card {
   .compact-phone-table td[data-label="Sync / warning"],
   .compact-phone-table td[data-label="Category / section"] { display: none; }
 }
+
+/* Orders table: delivered but the payment was never verified */
+.payment-unverified-note {
+  display: block;
+  margin-top: 4px;
+  color: #facc15;
+  font-size: 0.75rem;
+}
+
+/* Chat list for staff: the customer's username first, the order number small */
+.telegram-item-user {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.telegram-item-user strong {
+  color: #fafafa;
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.telegram-item-user small {
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+/* Approve / reject a payment from the order chat */
+.payment-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.payment-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #42464b;
+  background: #1a1c1e;
+  cursor: pointer;
+}
+.payment-quick-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.payment-quick-btn.approve {
+  color: #4ade80;
+  border-color: #16a34a;
+}
+.payment-quick-btn.reject {
+  color: #f87171;
+  border-color: #dc2626;
+}
+.payment-quick-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #373a3f;
+  background: #141618;
+  font-size: 0.85rem;
+}
+.payment-quick-confirm .payment-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chat-next-step {
+  font-size: 0.82rem;
+  color: #d4d6d8;
+  margin: 8px 0 0;
+}

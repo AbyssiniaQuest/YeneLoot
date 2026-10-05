@@ -12,7 +12,10 @@ import {
   UserCheck,
   CreditCard,
   ChevronDown,
+  Check,
+  X,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { PaymentVerification } from "@/lib/portal-types";
 import { Button } from "./ui/button";
 import { CopyButton } from "./copyable-value";
@@ -481,5 +484,120 @@ export function ConversationTools({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Approve or reject a payment from the order chat with one tap on an icon. It
+ * runs the same review as the Payments page (the same server rules and the
+ * same record), so the order, the payment list and the overview stay in step.
+ */
+export function PaymentQuickReview({
+  verificationId,
+  status,
+  reference,
+  amount,
+  sender,
+}: {
+  verificationId: string;
+  status: string;
+  reference: string;
+  amount: number;
+  sender: string | null;
+}) {
+  const router = useRouter(),
+    [busy, setBusy] = useState(false),
+    [asking, setAsking] = useState<"approve" | "reject" | null>(null),
+    [reason, setReason] = useState("");
+  // A reference already used by another order can never be approved.
+  const canApprove = status !== "DUPLICATE_REFERENCE";
+  async function decide(approved: boolean) {
+    setBusy(true);
+    try {
+      await portalPost("/api/admin/portal", {
+        action: "review-payment",
+        verificationId,
+        approved,
+        confirmed: true,
+        note:
+          reason.trim() ||
+          (approved
+            ? "Payment approved from the order chat"
+            : "Payment rejected from the order chat"),
+      });
+      toast.success(approved ? "Payment approved" : "Payment rejected");
+      setAsking(null);
+      setReason("");
+      router.refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Review failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <span className="payment-quick">
+        {canApprove && (
+          <button
+            type="button"
+            className="payment-quick-btn approve"
+            title="Approve payment"
+            aria-label="Approve payment"
+            disabled={busy}
+            onClick={() => setAsking(asking === "approve" ? null : "approve")}
+          >
+            <Check size={16} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="payment-quick-btn reject"
+          title="Reject payment"
+          aria-label="Reject payment"
+          disabled={busy}
+          onClick={() => setAsking(asking === "reject" ? null : "reject")}
+        >
+          <X size={16} />
+        </button>
+      </span>
+      {asking && (
+        <div className="payment-quick-confirm" role="group" aria-label="Confirm payment decision">
+          <span>
+            {asking === "approve" ? "Approve" : "Reject"} <strong>{etb(amount)}</strong>{" "}
+            · ref <code>{reference}</code>
+            {sender ? <> · sender <strong>{sender}</strong></> : null}?
+          </span>
+          {asking === "approve" && (
+            <small className="muted">
+              I checked the receipt, receiver, amount and that the sender name
+              matches the customer.
+            </small>
+          )}
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={asking === "approve" ? "Optional note" : "Reason (optional)"}
+            maxLength={500}
+            aria-label="Note"
+          />
+          <div className="payment-quick-actions">
+            <Button
+              type="button"
+              className={asking === "approve" ? "button-success" : undefined}
+              variant={asking === "reject" ? "destructive" : undefined}
+              loading={busy}
+              disabled={busy}
+              onClick={() => void decide(asking === "approve")}
+            >
+              {asking === "approve" ? "Confirm approve" : "Confirm reject"}
+            </Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
