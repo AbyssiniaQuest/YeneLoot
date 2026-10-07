@@ -135,9 +135,42 @@ export const pricingRuleSchema = z
     validFrom: date,
     validUntil: date,
     createdBy: short,
+    minimumProfitEtb: nullableMoney.optional(),
+    cashbackPercent: z.number().min(0).max(50).nullable().optional(),
+    cashbackPromoPercent: z.number().min(0).max(50).nullable().optional(),
+    cashbackPromoFrom: date.optional(),
+    cashbackPromoUntil: date.optional(),
   })
   .strict()
   .superRefine((r, ctx) => {
+    if (
+      r.pricingMethod !== "PERCENTAGE" &&
+      ((r.minimumProfitEtb ?? 0) > 0 ||
+        (r.cashbackPercent ?? 0) > 0 ||
+        r.cashbackPromoPercent != null)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Minimum profit and cashback only work with the percentage method",
+      });
+    if (
+      r.cashbackPromoPercent != null &&
+      (!r.cashbackPromoFrom || !r.cashbackPromoUntil)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "A scheduled cashback needs a start and an end date",
+      });
+    if (
+      r.cashbackPromoFrom &&
+      r.cashbackPromoUntil &&
+      r.cashbackPromoFrom >= r.cashbackPromoUntil
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "The cashback end must follow its start",
+      });
     if (
       r.minimumUsd !== null &&
       r.maximumUsd !== null &&
@@ -168,6 +201,33 @@ export const pricingRuleSchema = z
     if (required && r[required as keyof typeof r] === null)
       ctx.addIssue({ code: "custom", message: `${required} is required` });
   });
+const roundingIncrement = z.union([
+  z.literal(1),
+  z.literal(5),
+  z.literal(10),
+  z.literal(50),
+  z.literal(100),
+]);
+/** What the "Epic games pricing" card sends. A 0% profit margin is allowed. */
+export const epicCardSchema = z
+  .object({
+    percentageMarkup: z.number().finite().min(0).max(1000),
+    minimumProfitEtb: z.number().finite().min(0).max(1000000),
+    cashbackPercent: z.number().finite().min(0).max(50),
+    promo: z
+      .object({
+        percent: z.number().finite().min(0).max(50),
+        from: z.iso.datetime({ offset: true }),
+        until: z.iso.datetime({ offset: true }),
+      })
+      .strict()
+      .refine((p) => p.from < p.until, "The cashback end must follow its start")
+      .nullable(),
+    roundingMode: z.enum(["NEAREST", "UP", "DOWN"]),
+    roundingIncrement,
+    isEnabled: z.boolean(),
+  })
+  .strict();
 export const settingsSchema = z
   .object({
     ...epicSettingFields,

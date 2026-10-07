@@ -110,6 +110,18 @@ export type PricingRule = Base & {
   validFrom: string | null;
   validUntil: string | null;
   createdBy: string;
+  /**
+   * Optional (PERCENTAGE rules only). Empty or 0 = no floor, so a rule saved
+   * before these fields existed prices exactly as it always did.
+   * profit = max(cost × percentageMarkup %, minimumProfitEtb).
+   */
+  minimumProfitEtb?: number | null;
+  /** Epic Rewards passed on to the customer: price = cost + profit − cost × cashback %. */
+  cashbackPercent?: number | null;
+  /** A scheduled cashback ("X% from A to B"); the normal % applies outside it. */
+  cashbackPromoPercent?: number | null;
+  cashbackPromoFrom?: string | null;
+  cashbackPromoUntil?: string | null;
 };
 export type Settings = WorkflowSettings &
   EpicSettings & {

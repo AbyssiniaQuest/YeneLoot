@@ -16,6 +16,7 @@ import {
 import type { State, Order, Game } from "@/lib/types";
 import { calculateAnalytics, friendshipLabel } from "@/lib/business";
 import { calculateGameEtbPrice, overlappingRules } from "@/lib/pricing";
+import { epicCardRule, epicCardValues } from "@/lib/epic-pricing";
 import { etb, usd, label } from "@/lib/utils";
 import type { OrderStage } from "@/lib/order-stage";
 import { PaymentQuickReview } from "./portal-admin";
@@ -29,6 +30,7 @@ import {
   EntityEditor,
   DeleteRecord,
   ActionButton,
+  EpicPricingCard,
   ExchangeRateEditor,
   PriceTester,
   SettingsForm,
@@ -737,13 +739,38 @@ export function CatalogAdmin({
   );
 }
 export function PricingAdmin({ state: s }: { state: State }) {
-  const overlaps = overlappingRules(s.pricingRules);
+  const overlaps = overlappingRules(s.pricingRules),
+    card = epicCardRule(s.pricingRules),
+    cardOn = Boolean(card?.isEnabled);
   return (
     <>
       <AdminHeading
         title="Pricing, on your terms."
-        description="Manual override → game rule → specialized rule → USD band → global default."
-        action={
+        description="Epic games: what the game costs you + your profit, rounded. A manual price on a single game always wins."
+      />
+      <ExchangeRateEditor
+        key={s.settings.usdToEtbRate}
+        rate={s.settings.usdToEtbRate}
+      />
+      <section className="panel">
+        <h2>Epic games pricing</h2>
+        <EpicPricingCard
+          key={card?.updatedAt ?? "new"}
+          saved={Boolean(card)}
+          initial={epicCardValues(card)}
+        />
+      </section>
+      <PriceTester games={s.games.slice(0, 20).map((g) => ({ id: g.id, title: g.title }))} />
+      <details className="panel advanced-pricing">
+        <summary>
+          <strong>Advanced: price bands and special rules</strong>
+        </summary>
+        <p className="help-text">
+          The older rules. Epic games use them only while Epic games pricing
+          above is not saved or is switched off. Higher priority wins within the
+          same rule level; ties use the rule ID.
+        </p>
+        <div className="button-row">
           <EntityEditor
             create
             collection="pricingRules"
@@ -755,12 +782,7 @@ export function PricingAdmin({ state: s }: { state: State }) {
             }}
             title="pricing rule"
           />
-        }
-      />
-      <ExchangeRateEditor
-        key={s.settings.usdToEtbRate}
-        rate={s.settings.usdToEtbRate}
-      />
+        </div>
       {overlaps.length > 0 && (
         <div className="notice warning-text">
           <div>
@@ -784,6 +806,11 @@ export function PricingAdmin({ state: s }: { state: State }) {
                 </span>
                 <h3>{r.name}</h3>
                 <p>{r.description}</p>
+                {cardOn && r.id !== card?.id && !r.gameId && !r.platformId && (
+                  <p className="help-text">
+                    Not used for Epic games while Epic games pricing is on.
+                  </p>
+                )}
                 <span className="status-badge">
                   {r.isEnabled ? "Enabled" : "Disabled"} · {r.roundingMode}{" "}
                   {r.roundingIncrement} ETB
@@ -816,7 +843,7 @@ export function PricingAdmin({ state: s }: { state: State }) {
             </div>
           ))}
       </div>
-      <PriceTester games={s.games.slice(0, 20).map((g) => ({ id: g.id, title: g.title }))} />
+      </details>
       <section className="panel">
         <h2>Source price alerts</h2>
         {s.priceChanges

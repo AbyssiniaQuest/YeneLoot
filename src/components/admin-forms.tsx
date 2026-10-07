@@ -33,7 +33,24 @@ export async function adminPost(path: string, payload: unknown) {
     throw new Error(data.error || "The change could not be saved");
   return data;
 }
-const names = (s: string) => label(s.replace(/([A-Z])/g, " $1"));
+// Plain words for the pricing-rule fields that have a clearer name.
+const plainNames: Record<string, string> = {
+  percentageMarkup: "Profit margin %",
+  minimumUsd: "Game price from (USD)",
+  maximumUsd: "Game price up to (USD)",
+  minimumFinalEtb: "Lowest selling price (ETB)",
+  maximumFinalEtb: "Highest selling price (ETB)",
+  fixedEtbMarkup: "Extra ETB added",
+  fixedEtbPrice: "Fixed selling price (ETB)",
+  minimumProfitEtb: "Minimum profit (ETB)",
+  cashbackPercent: "Customer cashback %",
+  cashbackPromoPercent: "Promotion cashback %",
+  cashbackPromoFrom: "Promotion starts",
+  cashbackPromoUntil: "Promotion ends",
+  usdToEtbRate: "USD → ETB rate",
+};
+const names = (s: string) =>
+  plainNames[s] ?? label(s.replace(/([A-Z])/g, " $1"));
 const options: Record<string, string[]> = {
   adapter: ["epic", "manual"],
   verificationProvider: ["MANUAL", "VERIFY_ET", "HTTP"],
@@ -132,6 +149,9 @@ const numbers = new Set([
   "maximumFinalEtb",
   "manualEtbPrice",
   "saleUsdPrice",
+  "minimumProfitEtb",
+  "cashbackPercent",
+  "cashbackPromoPercent",
 ]);
 export function DynamicFields({
   value,
@@ -632,7 +652,7 @@ export function ExchangeRateEditor({ rate }: { rate: number }) {
         }}
       >
         <label>
-          Exchange rate (ETB per 1 USD)
+          USD → ETB rate (ETB per 1 USD)
           <input
             type="number"
             inputMode="decimal"
@@ -653,9 +673,6 @@ export function ExchangeRateEditor({ rate }: { rate: number }) {
         Games with a manual price or a fixed ETB price keep it. V-Bucks packages
         and Fortnite item prices are not affected. Orders already placed keep
         the price they were created with.
-      </p>
-      <p className="help-text">
-        Higher priority wins within the same rule level. Ties use the rule ID.
       </p>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
@@ -786,18 +803,56 @@ export function PriceTester({
       </form>
       {result && (
         <div className="price-breakdown" aria-live="polite">
-          {[
-            ["Source price", `$${result.source}`],
-            ["Exchange rate", result.exchangeRate],
-            ["Matched rule", result.ruleName],
-            ["Priority", result.manual ? "Manual (highest)" : result.priority],
-            ["Converted base", etb(Number(result.convertedBase))],
-            ["Markup", etb(Number(result.markup))],
-            ["Fixed adjustment", etb(Number(result.fixedAdjustment))],
-            ["Before rounding", etb(Number(result.raw))],
-            ["Rounding / bounds", etb(Number(result.rounding))],
-            ["Final selling price", etb(Number(result.final))],
-          ].map(([key, value]) => (
+          {(
+            [
+              ["Epic price", `$${result.source}`],
+              ["USD → ETB rate", result.exchangeRate],
+              [
+                "Rule used",
+                result.manual
+                  ? "Manual price for this game"
+                  : result.ruleName,
+              ],
+              ["What the game costs you", etb(Number(result.convertedBase))],
+              ...(result.manual
+                ? []
+                : [
+                    [
+                      "Your profit",
+                      etb(Number(result.markup)) +
+                        (result.minimumProfitApplied
+                          ? " (the minimum profit applied)"
+                          : ""),
+                    ],
+                    ...(Number(result.cashback) > 0
+                      ? [
+                          [
+                            `Cashback passed to the customer (${result.cashbackPercent}%)`,
+                            "−" + etb(Number(result.cashback)),
+                          ],
+                        ]
+                      : []),
+                    ...(Number(result.fixedAdjustment) !== 0
+                      ? [["Fixed adjustment", etb(Number(result.fixedAdjustment))]]
+                      : []),
+                    ["Price before rounding", etb(Number(result.raw))],
+                    ["Rounding and limits", etb(Number(result.rounding))],
+                  ]),
+              ["Customer pays", etb(Number(result.final))],
+              ...(result.manual
+                ? []
+                : [
+                    [
+                      "Your profit after rounding",
+                      etb(
+                        Number(result.final) -
+                          Number(result.convertedBase) +
+                          Number(result.cashback),
+                      ),
+                    ],
+                  ]),
+            ] as [string, unknown][]
+          ).map(([key, value]) => (
             <div key={String(key)}>
               <span>{String(key)}</span>
               <strong>{String(value)}</strong>
@@ -806,6 +861,365 @@ export function PriceTester({
         </div>
       )}
     </section>
+  );
+}
+type Preview = {
+  games: number;
+  changed: number;
+  higher: number;
+  lower: number;
+  unchanged: number;
+  averageChangeEtb: number;
+  averageChangePercent: number;
+  averageProfitBefore: number;
+  averageProfitAfter: number;
+  belowCost: number;
+  thinMargin: number;
+  thinMarginPercent: number;
+};
+const ROUNDING_CHOICES: [string, string][] = [
+  ["UP:10", "Round up to the next 10 ETB"],
+  ["UP:5", "Round up to the next 5 ETB"],
+  ["UP:50", "Round up to the next 50 ETB"],
+  ["UP:100", "Round up to the next 100 ETB"],
+  ["NEAREST:10", "Round to the nearest 10 ETB"],
+  ["NEAREST:5", "Round to the nearest 5 ETB"],
+  ["NEAREST:1", "Round to the nearest 1 ETB"],
+];
+const toLocalInput = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const fromLocalInput = (value: string) => {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+export type EpicCardForm = {
+  percentageMarkup: number;
+  minimumProfitEtb: number;
+  cashbackPercent: number;
+  promo: { percent: number; from: string; until: string } | null;
+  roundingMode: string;
+  roundingIncrement: number;
+  isEnabled: boolean;
+};
+/**
+ * Epic games pricing in five plain fields: the rate is saved above it, and this
+ * card holds the profit margin, minimum profit, cashback and rounding. Nothing
+ * is saved until the impact has been previewed and confirmed.
+ */
+export function EpicPricingCard({
+  initial,
+  saved,
+}: {
+  initial: EpicCardForm;
+  saved: boolean;
+}) {
+  const [markup, setMarkup] = useState(String(initial.percentageMarkup)),
+    [minimum, setMinimum] = useState(String(initial.minimumProfitEtb)),
+    [cashback, setCashback] = useState(String(initial.cashbackPercent)),
+    [rounding, setRounding] = useState(
+      `${initial.roundingMode}:${initial.roundingIncrement}`,
+    ),
+    [enabled, setEnabled] = useState(initial.isEnabled),
+    [promoPercent, setPromoPercent] = useState(
+      initial.promo ? String(initial.promo.percent) : "",
+    ),
+    [promoFrom, setPromoFrom] = useState(
+      initial.promo ? toLocalInput(initial.promo.from) : "",
+    ),
+    [promoUntil, setPromoUntil] = useState(
+      initial.promo ? toLocalInput(initial.promo.until) : "",
+    ),
+    [preview, setPreview] = useState<Preview | null>(null),
+    [busy, setBusy] = useState(false),
+    [confirm, setConfirm] = useState(false),
+    router = useRouter();
+  const [mode, increment] = rounding.split(":");
+  const promoUsed = promoPercent !== "" || promoFrom !== "" || promoUntil !== "";
+  const promoFromIso = promoFrom ? fromLocalInput(promoFrom) : null,
+    promoUntilIso = promoUntil ? fromLocalInput(promoUntil) : null;
+  const number = (value: string) => (value.trim() === "" ? NaN : Number(value));
+  const problem = (() => {
+    const m = number(markup),
+      f = number(minimum),
+      c = number(cashback);
+    if (!(m >= 0 && m <= 1000)) return "Profit margin must be 0% or more.";
+    if (!(f >= 0)) return "Minimum profit must be 0 or more.";
+    if (!(c >= 0 && c <= 50)) return "Cashback must be between 0% and 50%.";
+    if (promoUsed) {
+      const p = number(promoPercent);
+      if (!(p >= 0 && p <= 50))
+        return "The promotion cashback must be between 0% and 50%.";
+      if (!promoFromIso || !promoUntilIso)
+        return "Choose when the promotion starts and ends.";
+      if (promoFromIso >= promoUntilIso)
+        return "The promotion must end after it starts.";
+    }
+    return "";
+  })();
+  const payload = () => ({
+    percentageMarkup: number(markup),
+    minimumProfitEtb: number(minimum),
+    cashbackPercent: number(cashback),
+    promo: promoUsed
+      ? {
+          percent: number(promoPercent),
+          from: promoFromIso,
+          until: promoUntilIso,
+        }
+      : null,
+    roundingMode: mode,
+    roundingIncrement: Number(increment),
+    isEnabled: enabled,
+  });
+  // Any edit makes an earlier preview out of date.
+  const edit = (set: (value: string) => void) => (e: { target: { value: string } }) => {
+    set(e.target.value);
+    setPreview(null);
+  };
+  const rows: [string, string][] = preview
+    ? [
+        [
+          "Games that follow these rules",
+          `${preview.games}`,
+        ],
+        [
+          "Price changes",
+          `${preview.changed} games (${preview.higher} higher, ${preview.lower} lower)`,
+        ],
+        [
+          "Average price change",
+          `${preview.averageChangeEtb >= 0 ? "+" : ""}${etb(preview.averageChangeEtb)} (${preview.averageChangePercent >= 0 ? "+" : ""}${preview.averageChangePercent}%)`,
+        ],
+        [
+          "Average profit per game",
+          `${etb(preview.averageProfitBefore)} → ${etb(preview.averageProfitAfter)}`,
+        ],
+        [
+          `Games with under ${preview.thinMarginPercent}% profit`,
+          String(preview.thinMargin),
+        ],
+        ["Games sold below cost", String(preview.belowCost)],
+      ]
+    : [];
+  return (
+    <div className="epic-pricing-card">
+      <p className="help-text">
+        {saved
+          ? enabled
+            ? "These settings price every Epic game. Games with their own manual price keep it."
+            : "Switched off: Epic games use the older rules under Advanced."
+          : "Not saved yet. Epic games are still priced by the older rules under Advanced. These are the starting values: check the impact, then save."}
+      </p>
+      <form
+        className="epic-pricing-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (problem) return;
+          setBusy(true);
+          try {
+            setPreview(await adminPost("/api/admin/price-preview", payload()));
+          } catch (error) {
+            toast.error(
+              error instanceof Error ? error.message : "Preview failed",
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Profit margin %
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={1000}
+            step="any"
+            value={markup}
+            onChange={edit(setMarkup)}
+          />
+          <small>Added to what the game costs you. 0 is allowed.</small>
+        </label>
+        <label>
+          Minimum profit (ETB)
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="any"
+            value={minimum}
+            onChange={edit(setMinimum)}
+          />
+          <small>Cheap games earn at least this, even when the margin is smaller.</small>
+        </label>
+        <label>
+          Customer cashback %
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={50}
+            step="any"
+            value={cashback}
+            onChange={edit(setCashback)}
+          />
+          <small>Taken off the price after the minimum profit. Keep 0 until you have checked Epic Rewards.</small>
+        </label>
+        <label>
+          Rounding
+          <select value={rounding} onChange={edit(setRounding)}>
+            {(ROUNDING_CHOICES.some(([value]) => value === rounding)
+              ? ROUNDING_CHOICES
+              : [[rounding, `${mode} ${increment} ETB`] as [string, string], ...ROUNDING_CHOICES]
+            ).map(([value, text]) => (
+              <option value={value} key={value}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => {
+              setEnabled(e.target.checked);
+              setPreview(null);
+            }}
+          />
+          Use this pricing for Epic games
+        </label>
+        <details className="epic-pricing-promo" open={promoUsed}>
+          <summary>Schedule a cashback promotion (optional)</summary>
+          <div className="epic-pricing-form">
+            <label>
+              Promotion cashback %
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={50}
+                step="any"
+                value={promoPercent}
+                onChange={edit(setPromoPercent)}
+              />
+            </label>
+            <label>
+              From (your local time)
+              <input
+                type="datetime-local"
+                value={promoFrom}
+                onChange={edit(setPromoFrom)}
+              />
+            </label>
+            <label>
+              Until (your local time)
+              <input
+                type="datetime-local"
+                value={promoUntil}
+                onChange={edit(setPromoUntil)}
+              />
+            </label>
+            <small>
+              Between these dates the promotion % replaces the normal cashback;
+              afterwards the normal % applies again by itself.
+            </small>
+            {promoUsed && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPromoPercent("");
+                  setPromoFrom("");
+                  setPromoUntil("");
+                  setPreview(null);
+                }}
+              >
+                Remove the promotion
+              </Button>
+            )}
+          </div>
+        </details>
+        {problem && <p className="notice warning-text">{problem}</p>}
+        <div className="button-row">
+          <Button
+            loading={busy}
+            disabled={busy || Boolean(problem)}
+            type="submit"
+            variant="outline"
+          >
+            Preview impact
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || Boolean(problem) || !preview}
+            onClick={() => setConfirm(true)}
+          >
+            Save Epic pricing
+          </Button>
+        </div>
+      </form>
+      {preview && (
+        <div className="price-breakdown" aria-live="polite">
+          {rows.map(([key, value]) => (
+            <div key={key}>
+              <span>{key}</span>
+              <strong>{value}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+      <Dialog open={confirm} onOpenChange={setConfirm}>
+        <DialogContent>
+          <DialogTitle className="dialog-title">
+            Save Epic games pricing?
+          </DialogTitle>
+          <DialogDescription>
+            {preview
+              ? `${preview.changed} of ${preview.games} games change price as soon as you confirm. `
+              : ""}
+            Orders already placed keep the price they were created with.
+            V-Bucks and Fortnite item prices stay as they are.
+          </DialogDescription>
+          <div className="button-row">
+            <Button variant="outline" onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+            <Button
+              loading={busy}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await adminPost("/api/admin/entities", {
+                    collection: "pricingRules",
+                    action: "epic-pricing",
+                    value: payload(),
+                    confirmed: true,
+                  });
+                  setConfirm(false);
+                  toast.success("Epic games pricing saved");
+                  router.refresh();
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error ? error.message : "Save failed",
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Save pricing
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 export function UploadControl({

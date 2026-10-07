@@ -5,6 +5,7 @@ import { serviceClient, supabaseConfigured } from "@/server/repository";
 import { createSeed } from "@/lib/seed";
 import type { Game } from "@/lib/types";
 import { calculateGameEtbPrice } from "@/lib/pricing";
+import { epicPlatform } from "@/lib/epic-pricing";
 import { apiError, readJson } from "@/server/http";
 export async function POST(request: Request) {
   try {
@@ -31,7 +32,8 @@ export async function POST(request: Request) {
     const game = structuredClone(selected ?? createSeed().games[0]);
     if (!input.gameId) {
       game.id = "tester";
-      game.platformId = "";
+      // The tester answers "what would a game of this price cost on Epic".
+      game.platformId = epicPlatform(s.platforms)?.id ?? "";
       game.genres = [];
       game.publisher = "";
       game.manualEtbPrice = null;

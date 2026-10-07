@@ -5,9 +5,17 @@ import { assertOrigin, requireAdmin } from "@/server/auth";
 import { mutateState } from "@/server/repository";
 import {
   entitySchemas,
+  epicCardSchema,
+  pricingRuleSchema,
   settingsSchema,
   type EditableCollection,
 } from "@/lib/validation";
+import {
+  buildEpicCardRule,
+  epicCardRule,
+  epicPlatform,
+  EPIC_CARD_RULE_ID,
+} from "@/lib/epic-pricing";
 import { assertPermission, type Permission } from "@/lib/permissions";
 import { apiError, readJson } from "@/server/http";
 import type { State, PaymentMethod, SellerAccount } from "@/lib/types";
@@ -78,6 +86,7 @@ const body = z
       "bulk",
       "settings",
       "exchange-rate",
+      "epic-pricing",
       "review-alert",
     ]),
     value: z.unknown().optional(),
@@ -125,6 +134,26 @@ export async function POST(request: Request) {
         before = { usdToEtbRate: state.settings.usdToEtbRate };
         state.settings = { ...state.settings, usdToEtbRate: rate };
         after = { usdToEtbRate: rate };
+      } else if (input.action === "epic-pricing") {
+        // The "Epic games pricing" card: the one rule that prices Epic games.
+        // The USD→ETB rate keeps its own save. Orders already placed keep the
+        // price and rule they were created with. V-Bucks pricing is not touched.
+        assertPermission(admin.role, "pricing");
+        if (!input.confirmed)
+          throw new Error("Check the price impact and confirm before saving");
+        const value = epicCardSchema.parse(input.value);
+        const platform = epicPlatform(state.platforms);
+        if (!platform) throw new Error("The Epic platform is not set up");
+        const previous = epicCardRule(state.pricingRules);
+        const rule = pricingRuleSchema.parse(
+          buildEpicCardRule(previous, value, platform.id, admin.id, now),
+        );
+        before = previous ? structuredClone(previous) : null;
+        if (previous)
+          state.pricingRules[state.pricingRules.indexOf(previous)] = rule;
+        else state.pricingRules.push(rule);
+        after = rule;
+        entityId = EPIC_CARD_RULE_ID;
       } else if (input.action === "review-alert") {
         assertPermission(admin.role, "pricing");
         const value = z

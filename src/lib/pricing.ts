@@ -75,6 +75,27 @@ export function findMatchingPricingRule(
         a.id.localeCompare(b.id),
     )[0];
 }
+/** The cashback % in force right now: a scheduled promotion inside its dates, else the normal one. */
+export function activeCashbackPercent(
+  rule: Pick<
+    PricingRule,
+    | "cashbackPercent"
+    | "cashbackPromoPercent"
+    | "cashbackPromoFrom"
+    | "cashbackPromoUntil"
+  >,
+  now = new Date(),
+): number {
+  if (
+    rule.cashbackPromoPercent != null &&
+    rule.cashbackPromoFrom &&
+    rule.cashbackPromoUntil &&
+    now >= new Date(rule.cashbackPromoFrom) &&
+    now < new Date(rule.cashbackPromoUntil)
+  )
+    return rule.cashbackPromoPercent;
+  return rule.cashbackPercent ?? 0;
+}
 export function calculateGameEtbPrice(
   game: Game,
   rules: PricingRule[],
@@ -101,15 +122,47 @@ export function calculateGameEtbPrice(
       ruleName: "Manual override",
       priority: Infinity,
       manual: true,
+      cashback: 0,
+      cashbackPercent: 0,
+      minimumProfitApplied: false,
     };
   if (!rule) throw new Error("No valid pricing rule configured");
   let raw = convertedBase,
-    fixedAdjustment = 0;
-  if (rule.pricingMethod === "PERCENTAGE" || rule.pricingMethod === "COMBINED")
-    raw *= 1 + (rule.percentageMarkup ?? 0) / 100;
-  if (rule.pricingMethod === "MULTIPLIER" || rule.pricingMethod === "COMBINED")
-    raw *= rule.multiplier ?? 1;
-  const markup = raw - convertedBase;
+    fixedAdjustment = 0,
+    cashback = 0,
+    cashbackPercent = 0,
+    minimumProfitApplied = false,
+    markup: number;
+  // Minimum profit and cashback only exist on percentage rules and only for a
+  // game that costs something; with both empty the original formula below runs
+  // untouched, so rules saved before these fields existed price identically.
+  const floor = rule.minimumProfitEtb ?? 0;
+  if (rule.pricingMethod === "PERCENTAGE")
+    cashbackPercent = activeCashbackPercent(rule, now);
+  if (
+    rule.pricingMethod === "PERCENTAGE" &&
+    convertedBase > 0 &&
+    (floor > 0 || cashbackPercent > 0)
+  ) {
+    const byPercent = (convertedBase * (rule.percentageMarkup ?? 0)) / 100;
+    minimumProfitApplied = floor > byPercent;
+    markup = Math.max(byPercent, floor);
+    cashback = (convertedBase * cashbackPercent) / 100;
+    raw = convertedBase + markup - cashback;
+  } else {
+    cashbackPercent = 0;
+    if (
+      rule.pricingMethod === "PERCENTAGE" ||
+      rule.pricingMethod === "COMBINED"
+    )
+      raw *= 1 + (rule.percentageMarkup ?? 0) / 100;
+    if (
+      rule.pricingMethod === "MULTIPLIER" ||
+      rule.pricingMethod === "COMBINED"
+    )
+      raw *= rule.multiplier ?? 1;
+    markup = raw - convertedBase;
+  }
   if (
     rule.pricingMethod === "FIXED_ETB_MARKUP" ||
     rule.pricingMethod === "COMBINED"
@@ -139,6 +192,9 @@ export function calculateGameEtbPrice(
     ruleName: rule.name,
     priority: rule.priority,
     manual: false,
+    cashback,
+    cashbackPercent,
+    minimumProfitApplied,
   };
 }
 export function originalGameEtbPrice(

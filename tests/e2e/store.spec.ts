@@ -40,6 +40,20 @@ test("admin pages, price tester, and editorial changes persist", async ({
   await page.goto("/admin/pricing");
   await page.getByRole("button", { name: "Calculate", exact: true }).click();
   await expect(page.locator(".price-breakdown")).toContainText("2,050 ETB");
+  await expect(page.locator(".price-breakdown")).toContainText("Your profit");
+  // The Epic games pricing card: nothing can be saved before its impact is shown.
+  await expect(page.getByRole("heading", { name: "Epic games pricing" })).toBeVisible();
+  await expect(page.getByLabel("Profit margin %")).toHaveValue("5");
+  await expect(page.getByLabel("Minimum profit (ETB)")).toHaveValue("200");
+  await expect(page.getByLabel("Customer cashback %")).toHaveValue("0");
+  await expect(page.getByRole("button", { name: "Save Epic pricing" })).toBeDisabled();
+  await page.getByLabel("Profit margin %").fill("0");
+  await page.getByRole("button", { name: "Preview impact" }).click();
+  await expect(page.getByText("Games that follow these rules")).toBeVisible();
+  await expect(page.getByText("Average profit per game")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Epic pricing" })).toBeEnabled();
+  await page.getByLabel("Profit margin %").fill("5");
+  await expect(page.getByRole("button", { name: "Save Epic pricing" })).toBeDisabled();
   await page.goto("/admin/fortnite");
   await page.getByRole("button", { name: "Refresh shop", exact: true }).click();
   await expect(page.getByText("Shop refreshed", { exact: true })).toBeVisible();
@@ -237,7 +251,7 @@ test("admin edits the exchange rate: games reprice, V-Bucks and Item Shop prices
   };
   const setRate = async (value: string) => {
     await page.goto("/admin/pricing");
-    const input = page.getByLabel("Exchange rate (ETB per 1 USD)");
+    const input = page.getByLabel("USD → ETB rate");
     await expect(input).toBeVisible();
     await expect(page.getByRole("button", { name: "Save rate" })).toBeDisabled();
     await input.fill(value);
@@ -255,7 +269,7 @@ test("admin edits the exchange rate: games reprice, V-Bucks and Item Shop prices
   };
   try {
     await setRate("380");
-    await expect(page.getByLabel("Exchange rate (ETB per 1 USD)")).toHaveValue("380");
+    await expect(page.getByLabel("USD → ETB rate")).toHaveValue("380");
     const after = {
       game: await gamePrice(),
       shop: await shopPrices(),
