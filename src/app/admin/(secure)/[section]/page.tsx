@@ -19,6 +19,7 @@ import { etb } from "@/lib/utils";
 import { openVerificationFor } from "@/lib/today";
 import { settingsHubLinks } from "@/lib/admin-nav";
 import type { Game } from "@/lib/types";
+import { alertGameIds, inBatches } from "@/lib/price-alerts";
 import {
   CatalogAdmin,
   ADMIN_PAGE_SIZE,
@@ -75,8 +76,20 @@ export default async function AdminSection({
    if(result.error) throw new Error("Admin catalog temporarily unavailable");
    state.games=(result.data??[]).map(row=>row.data);catalogTotal=result.count??0;
    if(section==="pricing") {
-    const ids=[...new Set(state.priceChanges.map(p=>p.gameId))];
-    if(ids.length){const alerts=await serviceClient().from("games").select("data").in("id",ids);if(alerts.error)throw new Error("Price alerts unavailable");state.games=[...new Map([...state.games,...(alerts.data??[]).map(r=>r.data)].map(g=>[g.id,g])).values()];}
+    // Only the alerts this page shows (UNREVIEWED) need their game. Asking for
+    // every game that ever had a price change (hundreds, mostly auto-applied)
+    // built a request URL too long for the database and broke the page. The
+    // lookup is also split into small batches so it can never grow that large.
+    const ids=alertGameIds(state.priceChanges);
+    if(ids.length){
+      const found:Game[]=[];
+      for(const batch of inBatches(ids)){
+        const alerts=await serviceClient().from("games").select("data").in("id",batch);
+        if(alerts.error)throw new Error("Price alerts unavailable");
+        found.push(...(alerts.data??[]).map(r=>r.data as Game));
+      }
+      state.games=[...new Map([...state.games,...found].map(g=>[g.id,g])).values()];
+    }
    }
   }
   let attention: Game[] | undefined;
