@@ -17,12 +17,11 @@ export function autoApprovalBlocker(
   decisionStatus: string,
   now = new Date(),
 ): string | null {
-  const limit = Number(s.settings.autoApprovePaymentLimitEtb) || 0;
-  if (limit <= 0) return "Automatic approval is off";
   if (decisionStatus !== "AUTO_VERIFIED_AWAITING_ADMIN")
     return "Verify.ET did not match this payment exactly";
   if (payment.adapter !== "VERIFY_ET") return "Not a Verify.ET payment";
-  if (!(payment.expectedAmountEtb > 0) || payment.expectedAmountEtb > limit)
+  const limit = Number(s.settings.autoApprovePaymentLimitEtb) || 0;
+  if (limit > 0 && payment.expectedAmountEtb > limit)
     return "Amount is above the automatic approval limit";
   if (
     payment.verifiedAmountEtb === null ||

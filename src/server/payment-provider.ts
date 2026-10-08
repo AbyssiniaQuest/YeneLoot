@@ -231,7 +231,7 @@ export async function processVerification(verificationId?: string) {
         if (approveAutomatically)
           decision = {
             status: "VERIFIED" as VerificationStatus,
-            reason: `Automatically approved: Verify.ET matched the exact amount and receiving account (limit ${s.settings.autoApprovePaymentLimitEtb} ETB)`,
+            reason: `Automatically approved: Verify.ET matched the exact amount and receiving account${Number(s.settings.autoApprovePaymentLimitEtb) > 0 ? ` (limit ${s.settings.autoApprovePaymentLimitEtb} ETB)` : ""}`,
           };
         paymentTransition(s, payment, decision.status, "provider", "AUTOMATIC", decision.reason);
         if (matchedExactly) payment.autoVerifiedAt = now;

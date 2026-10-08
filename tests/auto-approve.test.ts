@@ -18,10 +18,10 @@ function fixture() {
 const MATCH = "AUTO_VERIFIED_AWAITING_ADMIN";
 
 describe("automatic approval (owner setting)", () => {
-  it("is off by default", () => {
+  it("approves exact match by default when no limit is configured", () => {
     const { s, payment } = fixture();
     expect(s.settings.autoApprovePaymentLimitEtb ?? 0).toBe(0);
-    expect(autoApprovalBlocker(s, payment, MATCH)).toMatch(/off/);
+    expect(autoApprovalBlocker(s, payment, MATCH)).toBeNull();
   });
 
   it("approves an exact Verify.ET match within the limit", () => {

@@ -1,5 +1,4 @@
 import "server-only";
-import { after } from "next/server";
 import type { Order, State } from "@/lib/types";
 import type { CustomerProfile, PaymentVerification } from "@/lib/portal-types";
 
@@ -122,6 +121,10 @@ export async function sendTelegramPaymentAlert(
             ? clip(body.description, 200)
             : undefined,
       });
+    } else {
+      console.log(
+        `[Telegram Alert] Successfully sent alert for order ${payload.orderNumber}`,
+      );
     }
   } catch (error) {
     // Only the error name: the request address contains the bot token.
@@ -132,17 +135,13 @@ export async function sendTelegramPaymentAlert(
 }
 
 /**
- * Starts the alert without making the caller wait for it. `after` runs it once
- * the response has been sent; outside a request (tests, scripts) it simply
- * starts in the background.
+ * Starts the alert without making the caller wait for it.
+ * Runs in the background and never throws.
  */
 export function queueTelegramPaymentAlert(payload: PaymentAlertPayload): void {
-  const run = () => sendTelegramPaymentAlert(payload);
-  try {
-    after(run);
-  } catch {
-    void run();
-  }
+  void sendTelegramPaymentAlert(payload).catch((error) => {
+    console.error("Telegram payment alert background error", error);
+  });
 }
 
 /**

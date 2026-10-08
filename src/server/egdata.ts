@@ -245,7 +245,7 @@ export class EgdataGameCatalogProvider implements GameCatalogProvider {
   }
   async getPage(page = 1, title?: string) {
     const raw = await getJson(
-      "https://api.egdata.app/search/v2/search?country=US&locale=en-US",
+      "https://api.egdata.app/search/v2/search?country=ET&locale=en-US",
       {
         offerType: "BASE_GAME",
         isCodeRedemptionOnly: false,
@@ -282,11 +282,11 @@ export class EgdataGameCatalogProvider implements GameCatalogProvider {
   async getGame(id: string) {
     const raw = offerSchema.parse(
       await getJson(
-        `https://api.egdata.app/offers/${encodeURIComponent(id)}?country=US`,
+        `https://api.egdata.app/offers/${encodeURIComponent(id)}?country=ET`,
       ),
     );
     const price = await getJson(
-      `https://api.egdata.app/offers/${encodeURIComponent(id)}/price?country=US`,
+      `https://api.egdata.app/offers/${encodeURIComponent(id)}/price?country=ET`,
     );
     return mapEgdataOffer({ ...raw, price });
   }
