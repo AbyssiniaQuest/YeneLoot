@@ -665,12 +665,12 @@ export function updateOrder(
       now,
     );
   if (input.action === "processing") {
-    ready(true);
+    ready(input.confirmed ?? false);
     order.status = "PROCESSING";
     order.fulfillmentStatus = "PROCESSING";
   }
   if (input.action === "complete") {
-    ready(true);
+    ready(input.confirmed ?? false);
     completeOrderDelivery(state, order, timestamp);
   }
   if (input.action === "cancel") {
