@@ -9,6 +9,7 @@ import { processVerification } from "@/server/payment-provider";
 import { apiError, readJson } from "@/server/http";
 import { liveGiftFacts } from "@/server/gift-facts";
 import { clientIp } from "@/server/client-ip";
+import { paymentAlertPayload, queueTelegramPaymentAlert } from "@/server/telegram-notifications";
 // One wording for every rejected reference, so the answer never tells a
 // customer whether some other order already holds it.
 const REFERENCE_REJECTED =
@@ -102,15 +103,28 @@ export async function POST(
         { status: 400 },
       );
     }
-    const v = await mutateState((s) => {
+    const { v, alert } = await mutateState((s) => {
       const ord = ownOrder(s, id, p.id);
       if (!ord.paymentSession || ord.paymentSession.methodId !== input.paymentMethodId) {
         // The customer says they have already paid: record the reference even
         // if the delivery window has since closed, so it can be refunded.
         beginPaymentSession(s, id, p.id, input.paymentMethodId, { facts: null, enforce: false });
       }
-      return submitPayment(s, id, p.id, input.paymentMethodId, input.reference);
+      const known = s.paymentVerifications.length;
+      const verification = submitPayment(s, id, p.id, input.paymentMethodId, input.reference);
+      // Only a reference that was newly recorded alerts the admin; sending the
+      // same reference again returns the existing record and stays quiet.
+      return {
+        v: verification,
+        alert:
+          s.paymentVerifications.length > known
+            ? paymentAlertPayload(s, verification, p)
+            : undefined,
+      };
     });
+    // After the reference is saved, outside the state update, and never awaited:
+    // a Telegram problem cannot undo or delay the customer's submission.
+    if (alert) queueTelegramPaymentAlert(alert);
     await processVerification(v.id);
     const s = await readOperationalState();
     return Response.json(paymentView(s, ownOrder(s, id, p.id)), {
