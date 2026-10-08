@@ -28,6 +28,7 @@ import {
 import { Button } from "./ui/button";
 import { CopyButton } from "./copyable-value";
 import { portalPost } from "./portal-account";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -307,6 +308,7 @@ function PortalChatSession({
     [preview, setPreview] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    [closeError, setCloseError] = useState(""),
     [connection, setConnection] = useState(""),
     [closeDialogOpen, setCloseDialogOpen] = useState(false),
     [closeBusy, setCloseBusy] = useState(false),
@@ -323,6 +325,10 @@ function PortalChatSession({
       filename: string;
       sizeBytes?: number;
     } | null>(null);
+
+  useEffect(() => {
+    setData(initial);
+  }, [initial]);
 
   const key = useRef(crypto.randomUUID()),
     fileInput = useRef<HTMLInputElement>(null),
@@ -365,6 +371,7 @@ function PortalChatSession({
 
   const handleCloseChat = async () => {
     setCloseBusy(true);
+    setCloseError("");
     setError("");
     try {
       await portalPost("/api/admin/portal", {
@@ -375,8 +382,12 @@ function PortalChatSession({
       setCloseDialogOpen(false);
       await refresh();
       router.refresh();
+      toast.success("Order marked delivered and chat closed");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not close conversation");
+      const msg = e instanceof Error ? e.message : "Could not close conversation";
+      setCloseError(msg);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setCloseBusy(false);
     }
@@ -1518,7 +1529,13 @@ function PortalChatSession({
       )}
 
       {/* Admin Close Dialog */}
-      <Dialog open={closeDialogOpen} onOpenChange={setCloseDialogOpen}>
+      <Dialog
+        open={closeDialogOpen}
+        onOpenChange={(open) => {
+          setCloseDialogOpen(open);
+          if (!open) setCloseError("");
+        }}
+      >
         <DialogContent className="portal-cancel-modal">
           <div className="portal-dialog-header">
             <CheckCircle2 className="accent-icon" size={28} />
@@ -1530,11 +1547,30 @@ function PortalChatSession({
             will become read-only with direct links to your Telegram and Discord
             support channels.
           </DialogDescription>
+          {closeError && (
+            <p
+              role="alert"
+              style={{
+                color: "#ef4444",
+                background: "rgba(239, 68, 68, 0.1)",
+                border: "1px solid rgba(239, 68, 68, 0.25)",
+                padding: "8px 12px",
+                borderRadius: "6px",
+                fontSize: "13px",
+                margin: "12px 0 0 0",
+              }}
+            >
+              {closeError}
+            </p>
+          )}
           <div className="portal-dialog-actions">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setCloseDialogOpen(false)}
+              onClick={() => {
+                setCloseDialogOpen(false);
+                setCloseError("");
+              }}
               disabled={closeBusy}
             >
               Cancel

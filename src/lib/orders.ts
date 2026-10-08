@@ -483,7 +483,7 @@ export function assertOrderReadyForFulfillment(
   order: Order,
   options?: { allowManualOverride?: boolean },
 ) {
-  if (order.paymentStatus !== "VERIFIED")
+  if (!options?.allowManualOverride && order.paymentStatus !== "VERIFIED")
     throw new Error("Verify payment before fulfillment");
   if (
     !options?.allowManualOverride &&
@@ -511,6 +511,18 @@ export function completeOrderDelivery(
   order.status = "COMPLETED";
   order.fulfillmentStatus = "DELIVERED";
   order.completedAt = timestamp;
+  if (order.paymentStatus !== "VERIFIED") {
+    order.paymentStatus = "VERIFIED";
+  }
+  for (const v of state.paymentVerifications.filter(
+    (pv) => pv.orderId === order.id || pv.orderIds?.includes(order.id),
+  )) {
+    if (v.status !== "VERIFIED" && v.status !== "REJECTED") {
+      v.status = "VERIFIED";
+      v.verifiedAt = timestamp;
+      v.reviewedBy = "manual-admin";
+    }
+  }
   if (order.fulfillmentMode === "EPIC_GIFT") {
     const sellerId =
       order.sellerAccountId ||
