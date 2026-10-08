@@ -43,7 +43,8 @@ export function evaluateVerifyEt(payment: PaymentVerification, receipt: VerifyEt
   const reference = receipt.transactionNumber ?? receipt.referenceNumber ?? receipt.reference;
   if (typeof reference !== "string" || normalizeReference(reference) !== payment.transactionReference)
     return review("Provider reference does not match the submitted transaction");
-  if (receipt.currency !== "ETB") return review("Transaction currency requires review");
+  if (receipt.currency && String(receipt.currency).trim().toUpperCase() !== "ETB")
+    return review("Transaction currency requires review");
   const actual = cents(receipt.amount), expected = cents(payment.expectedAmountEtb);
   if (actual === null || expected === null) return review("Transaction amount is missing or malformed");
   if (actual !== expected) return { status: "AMOUNT_MISMATCH", reason: "Transaction amount differs from the order snapshot" };

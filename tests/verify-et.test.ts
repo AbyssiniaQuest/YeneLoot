@@ -66,6 +66,8 @@ describe("Verify.ET automatic safety checks", () => {
     expect(evaluateVerifyEt(attempt, { ...receipt, settlementAccountMatch: { ...receipt.settlementAccountMatch, matchConfidence: "low" } }).status).toBe("RECEIVER_MISMATCH");
     expect(evaluateVerifyEt(attempt, { ...receipt, bank: "cbe" }).status).toBe("MANUAL_REVIEW");
     expect(evaluateVerifyEt(attempt, { ...receipt, currency: "USD" }).status).toBe("MANUAL_REVIEW");
+    expect(evaluateVerifyEt(attempt, { ...receipt, currency: null }).status).toBe("AUTO_VERIFIED_AWAITING_ADMIN");
+    expect(evaluateVerifyEt(attempt, { ...receipt, currency: undefined }).status).toBe("AUTO_VERIFIED_AWAITING_ADMIN");
     expect(evaluateVerifyEt(attempt, { ...receipt, timestamp: new Date(Date.parse(attempt.paymentStartedAt!) - 10 * 60000).toISOString() }).status).toBe("MANUAL_REVIEW");
     expect(evaluateVerifyEt(attempt, { ...receipt, timestamp: new Date(Date.parse(attempt.paymentExpiresAt!) + 1000).toISOString() }).status).toBe("MANUAL_REVIEW");
     expect(evaluateVerifyEt(attempt, { ...receipt, verified: false }).status).toBe("MANUAL_REVIEW");
