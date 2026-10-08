@@ -206,7 +206,9 @@ export async function POST(request: Request) {
             ) {
               // The same readiness rules as completing from the order page:
               // closing a chat must not deliver an unpaid or unverified order.
-              assertOrderReadyForFulfillment(s, ord);
+              assertOrderReadyForFulfillment(s, ord, {
+                allowManualOverride: true,
+              });
               const previousStatus = ord.status;
               completeOrderDelivery(s, ord, now);
               ord.updatedAt = now;

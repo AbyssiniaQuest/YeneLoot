@@ -98,7 +98,7 @@ export default async function OrderDetail({
               orderId={o.id}
               epicUsername={o.epicUsername}
               botName={botName}
-              canComplete={queue === "ready"}
+              canComplete={queue === "ready" || o.paymentStatus === "VERIFIED"}
               needsConfirmation={Boolean(o.customerId)}
             />
           )}

@@ -121,10 +121,11 @@ export function CheckoutForm({
     ),
     [key] = useState(() => crypto.randomUUID());
 
-  // Auto-confirm the gift checkbox when customer is already a verified friend (>=48h)
+  // Auto-confirm checkboxes when customer is already a verified friend (>=48h)
   useEffect(() => {
     if (friendshipStatus === "ELIGIBLE") {
       setGiftConfirmed(true);
+      setIdentityConfirmed(true);
     }
   }, [friendshipStatus]);
 
@@ -210,7 +211,8 @@ export function CheckoutForm({
       const customer = {
         ...draft,
         expectedTotal: product.total,
-        identityConfirmed,
+        identityConfirmed:
+          friendshipStatus === "ELIGIBLE" ? true : identityConfirmed,
         giftConfirmed: friendshipStatus === "ELIGIBLE" ? true : giftConfirmed,
         acceptedPolicy: needsRegionConfirmation ? accepted : true,
       };
@@ -498,7 +500,7 @@ export function CheckoutForm({
               loading={busy}
               disabled={
                 busy ||
-                !identityConfirmed ||
+                (!identityConfirmed && friendshipStatus !== "ELIGIBLE") ||
                 (needsRegionConfirmation && !accepted) ||
                 deliveryBlocked ||
                 (gift && !giftConfirmed && friendshipStatus !== "ELIGIBLE")

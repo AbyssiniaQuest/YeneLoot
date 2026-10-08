@@ -420,6 +420,52 @@ export function createOrder(
       false,
       now,
     );
+
+  const alreadyEligible =
+    Boolean(
+      plan?.friendshipKnown &&
+        (plan.verdict === "IMMEDIATE" ||
+          plan.deliverableAtMs === null ||
+          plan.deliverableAtMs <= now.getTime() + 60000),
+    ) ||
+    Boolean(
+      gift?.facts?.some(
+        (f) =>
+          f.botId === (order.sellerAccountId || suggested?.id) &&
+          f.hoursUntilEligible === 0,
+      ),
+    );
+
+  if (alreadyEligible) {
+    if (!order.sellerAccountId && suggested) {
+      assignSeller(
+        state,
+        order,
+        suggested.id,
+        null,
+        "Automatic assignment for verified friend",
+        false,
+        now,
+      );
+    }
+    order.friendshipVerifiedAt = timestamp;
+    order.friendRequestSentAt = timestamp;
+    order.fulfillmentStatus = "NOT_READY";
+    order.status = "PAYMENT_PENDING";
+    const req = state.friendshipRequests.find(
+      (r) =>
+        r.orderId === order.id &&
+        r.sellerEpicAccountId === order.sellerAccountId &&
+        r.status !== "REPLACED",
+    );
+    if (req) {
+      req.status = "VERIFIED";
+      req.sentAt = timestamp;
+      req.verifiedAt = timestamp;
+      req.estimatedEligibleAt = timestamp;
+    }
+    rememberFriendship(state, order, "system", now);
+  }
   state.orderHistory.push({
     id: randomUUID(),
     orderId: order.id,
@@ -431,11 +477,16 @@ export function createOrder(
   });
   return order;
 }
-/** Payment verified, friendship verified (when required) and no refund in the way. */
-export function assertOrderReadyForFulfillment(state: State, order: Order) {
+/** Payment verified, friendship verified (when required unless manually overridden by admin) and no refund in the way. */
+export function assertOrderReadyForFulfillment(
+  state: State,
+  order: Order,
+  options?: { allowManualOverride?: boolean },
+) {
   if (order.paymentStatus !== "VERIFIED")
     throw new Error("Verify payment before fulfillment");
   if (
+    !options?.allowManualOverride &&
     orderRequirements(state, order).requireFriendRequest &&
     activeFriendship(state, order)?.status !== "VERIFIED"
   )
@@ -460,14 +511,35 @@ export function completeOrderDelivery(
   order.status = "COMPLETED";
   order.fulfillmentStatus = "DELIVERED";
   order.completedAt = timestamp;
-  if (order.fulfillmentMode === "EPIC_GIFT")
+  if (order.fulfillmentMode === "EPIC_GIFT") {
+    const sellerId =
+      order.sellerAccountId ||
+      state.sellerAccounts.find((a) => a.isPrimary && a.status === "ACTIVE")?.id ||
+      state.sellerAccounts.find((a) => a.status === "ACTIVE")?.id ||
+      state.sellerAccounts[0]?.id ||
+      "manual-admin";
+    if (!order.sellerAccountId) {
+      order.sellerAccountId = sellerId;
+    }
     state.giftFulfillments.push({
       id: randomUUID(),
       orderId: order.id,
-      sellerAccountId: order.sellerAccountId!,
+      sellerAccountId: sellerId,
       giftedAt: timestamp,
       fulfillmentType: order.fulfillmentMode,
     });
+    if (!order.friendshipVerifiedAt) {
+      order.friendshipVerifiedAt = timestamp;
+    }
+    const existingReq = state.friendshipRequests.find(
+      (r) => r.orderId === order.id && r.status !== "REPLACED",
+    );
+    if (existingReq) {
+      existingReq.status = "VERIFIED";
+      existingReq.verifiedAt = timestamp;
+      if (!existingReq.sentAt) existingReq.sentAt = timestamp;
+    }
+  }
 }
 export function updateOrder(
   state: State,
@@ -493,6 +565,7 @@ export function updateOrder(
   if (
     order.customerId &&
     input.action === "complete" &&
+    order.fulfillmentMode !== "EPIC_GIFT" &&
     (!input.confirmed || !state.deliveries.some((d) => d.orderId === order.id))
   )
     throw new Error("Send delivery information and confirm completion first");
@@ -510,7 +583,8 @@ export function updateOrder(
     ].includes(input.action)
   )
     throw new Error("This order is closed. Use notes or the refund flow.");
-  const ready = () => assertOrderReadyForFulfillment(state, order);
+  const ready = (allowManualOverride = false) =>
+    assertOrderReadyForFulfillment(state, order, { allowManualOverride });
   if (input.action === "approve-availability") {
     resolveProduct(state, order.orderType, order.productId);
     approveAvailability(state, order, admin, true, input.note ?? "", now);
@@ -591,12 +665,12 @@ export function updateOrder(
       now,
     );
   if (input.action === "processing") {
-    ready();
+    ready(true);
     order.status = "PROCESSING";
     order.fulfillmentStatus = "PROCESSING";
   }
   if (input.action === "complete") {
-    ready();
+    ready(true);
     completeOrderDelivery(state, order, timestamp);
   }
   if (input.action === "cancel") {

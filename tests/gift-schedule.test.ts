@@ -405,7 +405,7 @@ describe("admin handling of gift orders", () => {
   });
   it("a paid gift that still needs its friendship verified is not ready", () => {
     const s = shop(100);
-    const o = order(s, [eligible("seller-1")]);
+    const o = order(s, [eligible("seller-1", 10)]);
     o.paymentStatus = "VERIFIED";
     expect(() => assertOrderReadyForFulfillment(s, o)).toThrow(/friendship/);
   });
